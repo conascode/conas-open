@@ -27,7 +27,7 @@ var Study = (function(){
   function register(mode, def, items, pick){ MODES[mode] = def; extra[mode] = {items:items, pick:pick}; }
   function get(mode, id){ if (extra[mode]) return extra[mode].items[id]; return {land:lands, place:places, country:countries}[MODES[mode].of][id]; }
 
-  /* scope: {region, level:'core'|'all', kind} */
+  /* scope: {region:'all' 또는 하나 또는 배열, level:'core'|'all', kind} */
   function pool(mode, scope){
     if (extra[mode]) return Object.values(extra[mode].items).filter(function(q){ return (!scope.lesson || q.lesson === scope.lesson) && (!scope.part || q.part === scope.part); });
     if (MODES[mode].of === 'place') return PLACES.filter(function(p){
@@ -36,7 +36,7 @@ var Study = (function(){
       return Object.values(lands).filter(function(l){ return !scope.kind || scope.kind === 'all' || l.kind === scope.kind; });
     return Object.values(countries).filter(function(c){
       if (!c.quiz) return false;
-      if (scope.region && scope.region !== 'all' && c.region !== scope.region) return false;
+      if (scope.region && scope.region !== 'all' && [].concat(scope.region).indexOf(c.region) < 0) return false;
       if (scope.level !== 'all' && !c.core) return false;
       if (mode === 'capital') return c.capital && CAPITAL_SKIP.indexOf(c.id) < 0;
       if (mode === 'culture') return c.culture && CULTURE_SKIP.indexOf(c.id) < 0;
@@ -94,10 +94,26 @@ var Study = (function(){
     return shuffle(pool(mode, scope)).sort(function(a, b){ return box(mode, a.id) - box(mode, b.id); })
       .slice(0, n).map(function(x){ return {mode:mode, id:x.id}; });
   }
+  /* 무제한: 남은 문제가 적으면 범위 전체를 한 바퀴 더 붙인다. 바퀴가 바뀔 때 같은 문제가 이어지지 않게 한다 */
+  function refill(list, i, mode, scope){
+    while (list.length - i < 8){
+      var more = round(mode, scope, Infinity), last = list[list.length - 1];
+      if (!more.length) break;
+      if (last && more.length > 1 && more[0].id === last.id) more.push(more.shift());
+      list.push.apply(list, more);
+    }
+    return list;
+  }
+  /* 무제한: 틀린 문제를 다섯 문제쯤 뒤에 다시 넣는다 */
+  function requeue(list, i){
+    var q = list[i], p = Math.min(i + 5, list.length);
+    while (p < list.length && (list[p].id === q.id || list[p-1].id === q.id)) p++;
+    list.splice(p, 0, {mode:q.mode, id:q.id, again:true});
+  }
   function reset(){ rec = {}; save(); }
 
   return {MODES:MODES, countries:countries, lands:lands, places:places, get:get, pool:pool, shuffle:shuffle, answerOf:answerOf,
-    choices:choices, grade:grade, box:box, due:due, round:round, reset:reset, today:today, register:register,
+    choices:choices, grade:grade, box:box, due:due, round:round, refill:refill, requeue:requeue, reset:reset, today:today, register:register,
     /* 백지도 색칠 단계: 위치나 이름 중 더 잘 외운 쪽 */
     level:function(id){ return Math.min(3, Math.max(box('find', id), box('name', id))); }};
 })();

@@ -61,3 +61,22 @@ test('단원: 모든 항목이 지도에 있고, 문제마다 겹치지 않는 �
 test('단원: GDP 순위는 큰 값부터다', () => {
   for (const r of ctx.Book.lesson('economy').ranks) assert.deepEqual([...r.rows].map(x => x[1]), [...r.rows].map(x => x[1]).sort((a, b) => b - a), r.name);
 });
+test('지역을 여러 곳 고르면 그 지역의 나라가 모두, 그리고 그 나라만 나온다', () => {
+  const n = r => Study.pool('find', { region: r, level: 'all' });
+  assert.equal(n(['eur', 'afr']).length, n('eur').length + n('afr').length);
+  assert.ok(n(['eur', 'afr']).every(c => c.region === 'eur' || c.region === 'afr'));
+  assert.equal(n('all').length, n(ctx.REGIONS.slice(1).map(r => r.id)).length);
+});
+test('무제한: 한 바퀴를 다 돌아야 반복되고, 틀린 문제는 곧 다시 나오며, 같은 문제가 이어지지 않는다', () => {
+  for (const scope of [{ region: ['eas'], level: 'core' }, { region: ['eur', 'oce'], level: 'all' }]) {
+    const size = Study.pool('name', scope).length, list = Study.refill([], 0, 'name', scope);
+    assert.equal(new Set(list.slice(0, size).map(q => q.id)).size, size);
+    for (let i = 0; i < 400; i++) {
+      const wrong = i % 7 === 3; Study.grade('name', list[i].id, !wrong);
+      Study.refill(list, i, 'name', scope); if (wrong) Study.requeue(list, i);
+      assert.ok(list[i + 1] && list[i + 1].id !== list[i].id, i);
+      if (wrong) assert.ok(list.slice(i + 2, i + 12).some(q => q.again && q.id === list[i].id), i);
+    }
+  }
+  Study.reset();
+});
