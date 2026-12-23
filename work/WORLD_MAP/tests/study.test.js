@@ -4,7 +4,7 @@ const src = f => fs.readFileSync(path.join(__dirname, '../src', f), 'utf8');
 const ctx = vm.createContext({ console });
 for (const f of ['d3-array.min.js', 'd3-geo.min.js', 'topojson-client.min.js'])
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../lib', f), 'utf8'), ctx);
-for (const f of ['data-geo.js', 'data-climate.js', 'data-study.js', 'study.js']) vm.runInContext(src(f), ctx);
+for (const f of ['data-geo.js', 'data-climate.js', 'data-study.js', 'data-book.js', 'study.js', 'book.js']) vm.runInContext(src(f), ctx);
 const { Study, GEO_TOPO, GEO_INFO, TIPS, LANDS, CAPITALS } = ctx;
 const shapes = new Set(GEO_TOPO.objects.c.geometries.map(g => g.id));
 
@@ -47,4 +47,17 @@ test('기후 문제의 대표 지역은 지도 데이터의 기후와 일치한�
   assert.deepEqual(Object.values(CLIMATE_GROUPS).flatMap(g => [...g.of]).sort(), Object.keys(CLIMATES).sort());
   for (const p of PLACES) assert.deepEqual(fs.filter(([, f]) => d3.geoContains(f, p.at)).map(f => f[0]), [p.climate], p.name);
   for (const k in CLIMATES) assert.ok(PLACES.some(p => p.climate === k), k + ' 대표 지역 없음');
+});
+test('단원: 모든 항목이 지도에 있고, 문제마다 겹치지 않는 보기와 정답이 있다', () => {
+  const { Book, LANDS, CONTINENTS } = ctx, land = new Set(LANDS.map(l => l.id));
+  assert.equal(Book.lessons.length, 12);
+  for (const l of Book.lessons) for (const [id] of l.items) assert.ok(shapes.has(id) || land.has(id) || CONTINENTS[id], id);
+  for (const q of Object.values(Book.q)) {
+    const c = Study.choices('book', q);
+    assert.ok(c.includes(q.answer), q.id); assert.equal(new Set(c).size, c.length, q.id); assert.ok(c.length >= 2 && c.length <= 4, q.id);
+    assert.ok(!/[{}|]/.test(q.stem + q.tip + q.answer), q.id);
+  }
+});
+test('단원: GDP 순위는 큰 값부터다', () => {
+  for (const r of ctx.Book.lesson('economy').ranks) assert.deepEqual([...r.rows].map(x => x[1]), [...r.rows].map(x => x[1]).sort((a, b) => b - a), r.name);
 });

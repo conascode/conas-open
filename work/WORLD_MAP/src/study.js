@@ -12,21 +12,24 @@ var Study = (function(){
   var GAP = [0,1,3,7,14,30];          // 상자별 다음 복습까지의 날짜
   var KEY = 'conas-worldmap-v1';
 
-  var countries = {}, lands = {}, places = {};
+  var countries = {}, lands = {}, places = {}, inBook = {}, extra = {};
+  LESSONS.forEach(function(l){ (l.items || []).forEach(function(i){ if (GEO_INFO[i[0]] && GEO_INFO[i[0]].un) inBook[i[0]] = 1; }); });
   Object.keys(GEO_INFO).forEach(function(id){
     var g = GEO_INFO[id];
     countries[id] = { id:id, name:NAME_FIX[id] || g.n, region:regionOf(id,g), culture:cultureOf(id,g),
-      quiz:!!g.un, core:!!TIPS[id], capital:CAPITALS[id] || null, capAt:g.c, tip:TIPS[id] || '' };
+      quiz:!!g.un, core:!!TIPS[id] || inBook[id] === 1, capital:CAPITALS[id] || null, capAt:g.c, tip:TIPS[id] || '' };
   });
   countries.XKX = {id:'XKX', name:'코소보', region:'eur', culture:'eu', quiz:false, core:false, capital:null, tip:''};
   LANDS.forEach(function(l){ lands[l.id] = {id:l.id, name:l.n, kind:l.t, tip:l.d, land:l}; });
 
   PLACES.forEach(function(p){ places[p.id] = p; });
 
-  function get(mode, id){ return {land:lands, place:places, country:countries}[MODES[mode].of][id]; }
+  function register(mode, def, items, pick){ MODES[mode] = def; extra[mode] = {items:items, pick:pick}; }
+  function get(mode, id){ if (extra[mode]) return extra[mode].items[id]; return {land:lands, place:places, country:countries}[MODES[mode].of][id]; }
 
   /* scope: {region, level:'core'|'all', kind} */
   function pool(mode, scope){
+    if (extra[mode]) return Object.values(extra[mode].items).filter(function(q){ return (!scope.lesson || q.lesson === scope.lesson) && (!scope.part || q.part === scope.part); });
     if (MODES[mode].of === 'place') return PLACES.filter(function(p){
       return !scope.zone || scope.zone === 'all' || CLIMATE_GROUPS[scope.zone].of.indexOf(p.climate) >= 0; });
     if (MODES[mode].of === 'land')
@@ -46,9 +49,11 @@ var Study = (function(){
     return a;
   }
   function answerOf(mode, it){
+    if (extra[mode]) return it.answer;
     return mode === 'capital' ? it.capital : mode === 'culture' ? CULTURES[it.culture].name : mode === 'climate' ? CLIMATES[it.climate].name : it.name;
   }
   function choices(mode, it, rnd){
+    if (extra[mode]) return extra[mode].pick(it, rnd);
     var right = answerOf(mode, it), rest;
     if (mode === 'culture') rest = shuffle(Object.values(CULTURES).map(function(c){ return c.name; }), rnd);
     else if (mode === 'climate') {
@@ -92,7 +97,7 @@ var Study = (function(){
   function reset(){ rec = {}; save(); }
 
   return {MODES:MODES, countries:countries, lands:lands, places:places, get:get, pool:pool, shuffle:shuffle, answerOf:answerOf,
-    choices:choices, grade:grade, box:box, due:due, round:round, reset:reset, today:today,
+    choices:choices, grade:grade, box:box, due:due, round:round, reset:reset, today:today, register:register,
     /* 백지도 색칠 단계: 위치나 이름 중 더 잘 외운 쪽 */
     level:function(id){ return Math.min(3, Math.max(box('find', id), box('name', id))); }};
 })();
