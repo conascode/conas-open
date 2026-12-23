@@ -61,7 +61,7 @@ async function main(b, errs) {
 }
 async function modes(b, errs) {
   const { p, shot, act, tapOn, ask } = await open(b, errs);
-  for (const m of ['name', 'capital', 'culture', 'landname', 'landfind']) {
+  for (const m of ['name', 'capital', 'climate', 'culture', 'landname', 'landfind']) {
     await p.locator('[data-tab=quiz]').tap(); await act('mode', m); await act('start'); await shot('13-' + m);
     if (m !== 'landfind') { await act('choose', '0'); await shot('14-' + m); }
     else {
@@ -70,6 +70,11 @@ async function modes(b, errs) {
     }
     await act('quit');
   }
+  // 기후 지도: 기후대 고르기, 땅을 눌러 기후 보기, 바다는 해제
+  await p.locator('[data-tab=explore]').tap(); await act('layer', 'climate'); await shot('30-climate');
+  await act('zone', 'C'); await shot('31-temperate'); await act('clim', 'med'); assert.match(await p.locator('.info h1').innerText(), /지중해성/);
+  await act('zone', 'C'); await tapOn('EGY'); assert.match(await p.locator('.info').innerText(), /사막 기후\s+이집트/); await shot('32-egypt');
+  await p.fill('#q', '키토 ('); await act('go', 'quito'); assert.match(await p.locator('.info').innerText(), /고산 기후/); await shot('33-quito');
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 }
 async function desktop(b, errs) {
@@ -81,6 +86,8 @@ async function desktop(b, errs) {
   const miss = await d.evaluate(() => { __map.fitRegion('all'); return new Promise(r => setTimeout(() => r(
     Study.pool('find', { level: 'core' }).filter(c => __map.pickCountry(...__map.at(c.id)) !== c.id).map(c => c.name)), 600)); });
   assert.deepEqual(miss, []);
+  await d.click('[data-v=climate]'); await d.waitForTimeout(600); if (out) await d.screenshot({ path: `${out}/22-climate.png` });
+  await d.click('[data-act=layer][data-v=country]');
   // 가장자리에서 잘린 그린란드의 이름은 실제 땅 위에 있어야 한다
   await d.click('[data-act=center]'); await d.waitForTimeout(600);
   assert.equal(await d.evaluate(() => __map.pickCountry(...__map.at('GRL'))), 'GRL');

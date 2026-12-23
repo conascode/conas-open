@@ -3,8 +3,10 @@ var WorldMap = function(canvas, onTap){
   var W = 1000, ctx = canvas.getContext('2d'), dpr = 1, w = 0, h = 0;
   var v = {k:1, x:0, y:0}, proj, H, shapes = [], byId = {}, landShapes = {}, lines = [], raf = 0, anim = 0;
   var INK = '#1D2F4F', TINT = ['#F8DDB4','#D3E6B6','#F5C9CB','#DDD0EC','#F7EBA6','#C9E3DC'];
-  var s = {fill:null, labels:true, kinds:[], landLabels:true, marks:{}, tags:[], snap:null, cap:null};
+  var s = {fill:null, labels:true, kinds:[], landLabels:true, marks:{}, tags:[], snap:null, cap:null, climate:null, place:null};
   var feats = topojson.feature(GEO_TOPO, GEO_TOPO.objects.c).features;
+  var climF = Object.keys(CLIMATE_TOPO.objects).map(function(k){ return {id:k, f:topojson.feature(CLIMATE_TOPO, CLIMATE_TOPO.objects[k])}; });
+  var climP = null, landP = null, placeAt = {};
   var calm = matchMedia('(prefers-reduced-motion:reduce)');
 
   // 이웃한 나라끼리 다른 색
@@ -53,6 +55,8 @@ var WorldMap = function(canvas, onTap){
         size:Math.max(m.b[1][0] - m.b[0][0], m.b[1][1] - m.b[0][1])};
       byId[f.id] = o; return o;
     });
+    climP = landP = null; placeAt = {};
+    PLACES.forEach(function(p){ placeAt[p.id] = {c:proj(p.at)}; });
     LANDS.forEach(function(l){
       var o = {l:l};
       if (l.p.length > 1) o.pts = l.p.map(proj);
@@ -71,12 +75,19 @@ var WorldMap = function(canvas, onTap){
     });
   }
 
+  /* 기후 도형은 무거워서 처음 볼 때 만든다 */
+  function climate(){
+    if (climP) return;
+    var path = d3.geoPath(proj);
+    climP = climF.map(function(c){ return {id:c.id, p:new Path2D(path(c.f) || '')}; });
+    landP = new Path2D(); shapes.forEach(function(o){ landP.addPath(o.p); });
+  }
   function resize(){
     var r = canvas.getBoundingClientRect(), nd = Math.min(devicePixelRatio || 1, 2);
     if (r.width === w && r.height === h && nd === dpr) return;
     v.x += (r.width - w) / 2; v.y += (r.height - h) / 2;
     w = r.width; h = r.height; dpr = nd;
-    canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+    bv = null; canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
     clamp(); draw();
   }
   function minK(){ return Math.min(w / W, h / H); }
@@ -91,7 +102,8 @@ var WorldMap = function(canvas, onTap){
   function draw(){ if (!raf) raf = requestAnimationFrame(function(){ raf = 0; paint(); }); }
   function sx(p){ return p[0] * v.k + v.x; }
   function sy(p){ return p[1] * v.k + v.y; }
-  function visible(b){ return b[1][0]*v.k+v.x > 0 && b[0][0]*v.k+v.x < w && b[1][1]*v.k+v.y > 0 && b[0][1]*v.k+v.y < h; }
+  function visible(b, mx, my){ mx = mx || 0; my = my || 0;
+    return b[1][0]*v.k+v.x > -mx && b[0][0]*v.k+v.x < w+mx && b[1][1]*v.k+v.y > -my && b[0][1]*v.k+v.y < h+my; }
 
   function traceLand(o){
     ctx.beginPath();
@@ -120,22 +132,47 @@ var WorldMap = function(canvas, onTap){
   }
   function landAnchor(o){ return o.pts ? o.pts[Math.floor(o.pts.length / 2)] : o.c; }
 
+  /* 땅과 기후는 화면보다 넓게 따로 그려 두고, 끌거나 확대하는 동안에는 그 그림을 옮겨 쓴다 */
+  var base = document.createElement('canvas'), g = base.getContext('2d'), bv = null, moving = 0;
+  function touchMove(){ clearTimeout(moving); moving = setTimeout(function(){ moving = 0; draw(); }, 110); }
+  function blitBase(){
+    var f = bv && v.k / bv.k, x = bv && v.x - (bv.x + bv.mx) * f, y = bv && v.y - (bv.y + bv.my) * f;
+    var covers = bv && x <= .5 && y <= .5 && x + bv.w * f >= w - .5 && y + bv.h * f >= h - .5;
+    if (!covers || (f !== 1 && !moving)){ paintBase(); f = 1; x = -bv.mx; y = -bv.my; }
+    ctx.drawImage(base, 0, 0, base.width, base.height, x, y, bv.w * f, bv.h * f);
+  }
+  function paintBase(){
+    var mx = Math.round(w * .3), my = Math.round(h * .3), bw = w + mx*2, bh = h + my*2;
+    if (base.width !== Math.round(bw*dpr) || base.height !== Math.round(bh*dpr)){ base.width = Math.round(bw*dpr); base.height = Math.round(bh*dpr); }
+    bv = {k:v.k, x:v.x, y:v.y, mx:mx, my:my, w:bw, h:bh};
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#BFDDE8'; g.fillRect(0, 0, bw, bh);
+    g.setTransform(dpr*v.k, 0, 0, dpr*v.k, dpr*(v.x + mx), dpr*(v.y + my));
+    g.lineJoin = 'round'; g.lineWidth = Math.min(1, .5 + v.k * .1) / v.k; g.strokeStyle = '#6B7F9A';
+    var marked = [];
+    if (s.climate){
+      climate();
+      g.fillStyle = '#fff'; g.fill(landP);
+      g.save(); g.clip(landP);
+      climP.forEach(function(c){ var col = s.climate(c.id); if (col){ g.fillStyle = col; g.fill(c.p); } });
+      g.restore();
+      if (s.climate('ice')){ g.fillStyle = s.climate('ice'); g.fill(byId.ATA.p); }
+      g.strokeStyle = 'rgba(29,47,79,.45)'; g.stroke(landP);
+    }
+    shapes.forEach(function(o){
+      if (s.climate && !s.marks[o.id]) return;
+      if (!visible(o.all, mx, my)) return;
+      if (s.marks[o.id]) { marked.push(o); return; }
+      g.fillStyle = (s.fill ? s.fill(o.id) : TINT[tint[o.i]]) || '#fff';
+      g.fill(o.p); g.stroke(o.p);
+    });
+    marked.forEach(function(o){
+      g.fillStyle = s.marks[o.id]; g.strokeStyle = INK; g.lineWidth = 2 / v.k; g.fill(o.p); g.stroke(o.p);
+    });
+  }
   function paint(){
     if (!w) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = '#BFDDE8'; ctx.fillRect(0, 0, w, h);
-    ctx.setTransform(dpr*v.k, 0, 0, dpr*v.k, dpr*v.x, dpr*v.y);
-    ctx.lineJoin = 'round'; ctx.lineWidth = Math.min(1, .5 + v.k * .1) / v.k; ctx.strokeStyle = '#6B7F9A';
-    var marked = [];
-    shapes.forEach(function(o){
-      if (!visible(o.all)) return;
-      if (s.marks[o.id]) { marked.push(o); return; }
-      ctx.fillStyle = (s.fill ? s.fill(o.id) : TINT[tint[o.i]]) || '#fff';
-      ctx.fill(o.p); ctx.stroke(o.p);
-    });
-    marked.forEach(function(o){
-      ctx.fillStyle = s.marks[o.id]; ctx.strokeStyle = INK; ctx.lineWidth = 2 / v.k; ctx.fill(o.p); ctx.stroke(o.p);
-    });
+    blitBase();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     ctx.setLineDash([5, 5]); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(29,47,79,.4)';
@@ -162,6 +199,13 @@ var WorldMap = function(canvas, onTap){
     LANDS.forEach(function(l){ if (!s.marks[l.id] && s.kinds.indexOf(l.t) >= 0) paintLand(landShapes[l.id]); });
     LANDS.forEach(function(l){ if (s.marks[l.id]) paintLand(landShapes[l.id], s.marks[l.id]); });
 
+    if (s.place){
+      var pp = s.place.at ? proj(s.place.at) : placeAt[s.place.id].c;
+      ctx.beginPath(); ctx.arc(sx(pp), sy(pp), 8, 0, 7); ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.strokeStyle = INK; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.arc(sx(pp), sy(pp), 4, 0, 7); ctx.fillStyle = INK; ctx.fill();
+    }
+
     var boxes = [];
     function text(t, x, y, o){
       o = o || {}; var fs = o.fs || 12;
@@ -181,6 +225,7 @@ var WorldMap = function(canvas, onTap){
       var o = byId[t.id] || landShapes[t.id], a = o.l ? landAnchor(o) : o.c;
       text(t.text, sx(a), sy(a) - (o.l || o.size*v.k < 60 ? 28 : 0), {force:true, bold:true, fs:14, pill:t.color});
     });
+    if (s.place && s.place.text) text(s.place.text, sx(pp), sy(pp) - 24, {force:true, bold:true, fs:14, pill:INK});
     var cc = s.cap && Study.countries[s.cap];
     if (cc && cc.capital && cc.capAt && byId[s.cap].size * v.k > 40){
       var cp = proj(cc.capAt); ctx.beginPath(); ctx.arc(sx(cp), sy(cp), 5, 0, 7);
@@ -226,6 +271,14 @@ var WorldMap = function(canvas, onTap){
     });
     return best || (hit && hit.id);
   }
+  function pickClimate(x, y){
+    climate(); var wx = (x - v.x) / v.k, wy = (y - v.y) / v.k, r = null;
+    ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+    if (ctx.isPointInPath(byId.ATA.p, wx, wy)) r = 'ice';
+    else if (ctx.isPointInPath(landP, wx, wy)) climP.forEach(function(c){ if (!r && ctx.isPointInPath(c.p, wx, wy)) r = c.id; });
+    ctx.restore();
+    return r && {id:r, at:proj.invert([wx, wy])};
+  }
   function pickLand(x, y){
     var best = null, bs = 1e9;
     LANDS.forEach(function(l){
@@ -257,7 +310,7 @@ var WorldMap = function(canvas, onTap){
       var p = Math.min(1, Math.max(0, now - t0) / 420), e = 1 - Math.pow(1 - p, 3);
       v.k = a.k * Math.pow(t.k / a.k, e);
       v.x = w/2 - (c0[0] + (c1[0]-c0[0])*e) * v.k; v.y = h/2 - (c0[1] + (c1[1]-c0[1])*e) * v.k;
-      clamp(); paint(); if (p < 1) anim = requestAnimationFrame(step);
+      touchMove(); clamp(); paint(); if (p < 1) anim = requestAnimationFrame(step);
     })(t0);
   }
   function fit(b, pad, maxK){
@@ -271,7 +324,7 @@ var WorldMap = function(canvas, onTap){
   }
   function zoomAt(f, x, y){
     var k = Math.max(minK(), Math.min(60, v.k * f));
-    v.x = x - (x - v.x) * k / v.k; v.y = y - (y - v.y) * k / v.k; v.k = k; clamp(); draw();
+    v.x = x - (x - v.x) * k / v.k; v.y = y - (y - v.y) * k / v.k; v.k = k; touchMove(); clamp(); draw();
   }
 
   var ptr = new Map(), moved = 0, multi = false;
@@ -283,7 +336,7 @@ var WorldMap = function(canvas, onTap){
   canvas.addEventListener('pointermove', function(e){
     var p = ptr.get(e.pointerId); if (!p) return;
     var n = [e.offsetX, e.offsetY];
-    if (ptr.size === 1){ moved += Math.hypot(n[0]-p[0], n[1]-p[1]); if (moved > 7 || multi){ v.x += n[0]-p[0]; v.y += n[1]-p[1]; clamp(); draw(); } }
+    if (ptr.size === 1){ moved += Math.hypot(n[0]-p[0], n[1]-p[1]); if (moved > 7 || multi){ v.x += n[0]-p[0]; v.y += n[1]-p[1]; touchMove(); clamp(); draw(); } }
     else {
       var o = Array.from(ptr.entries()).find(function(q){ return q[0] !== e.pointerId; })[1];
       var d0 = Math.hypot(p[0]-o[0], p[1]-o[1]), d1 = Math.hypot(n[0]-o[0], n[1]-o[1]);
@@ -309,9 +362,9 @@ var WorldMap = function(canvas, onTap){
   if (document.fonts) document.fonts.ready.then(draw);
 
   return {
-    build:function(c){ build(c); draw(); },
-    set:function(o){ Object.assign(s, {marks:{}, tags:[], cap:null}, o); draw(); },
-    pickCountry:pickCountry, pickLand:pickLand,
+    build:function(c){ build(c); bv = null; draw(); },
+    set:function(o){ Object.assign(s, {marks:{}, tags:[], cap:null, climate:null, place:null}, o); bv = null; draw(); },
+    pickCountry:pickCountry, pickLand:pickLand, pickClimate:pickClimate,
     zoom:function(f){ stop(); go({k:v.k*f, x:w/2-(w/2-v.x)*f, y:h/2-(h/2-v.y)*f}); },
     fitRegion:function(id){
       var r = REGIONS.find(function(x){ return x.id === id; });
@@ -332,7 +385,8 @@ var WorldMap = function(canvas, onTap){
     focus:function(id){
       var o = byId[id];
       if (o) return near(o.b, .4, 9);
-      o = landShapes[id];
+      o = landShapes[id] || placeAt[id];
+      if (placeAt[id] && !landShapes[id]) return near([[o.c[0]-45, o.c[1]-45], [o.c[0]+45, o.c[1]+45]], 1, 5);
       if (o.pts){ var xs = o.pts.map(function(p){ return p[0]; }), ys = o.pts.map(function(p){ return p[1]; });
         return near([[Math.min.apply(0,xs), Math.min.apply(0,ys)], [Math.max.apply(0,xs), Math.max.apply(0,ys)]], .6, 5); }
       var rx = o.rx || 10, ry = o.ry || 10;
@@ -340,12 +394,12 @@ var WorldMap = function(canvas, onTap){
     },
     /* 고른 곳이 검색창이나 화면 밖에 가려지면 그만큼만 옮긴다 */
     reveal:function(id){
-      resize(); var o = byId[id] || landShapes[id], a = o.l ? landAnchor(o) : o.c, x = sx(a), y = sy(a);
+      resize(); var o = byId[id] || landShapes[id], a = !o ? proj(id) : o.l ? landAnchor(o) : o.c, x = sx(a), y = sy(a);
       var dx = Math.max(50 - x, 0) || Math.min(w - 50 - x, 0), dy = Math.max(110 - y, 0) || Math.min(h - 70 - y, 0);
       if (dx || dy) go({k:v.k, x:v.x + dx, y:v.y + dy});
     },
     /* 테스트용: 화면 좌표 */
-    at:function(id){ var o = byId[id] || landShapes[id], a = o.l ? landAnchor(o) : o.c; return [sx(a), sy(a)]; },
+    at:function(id){ var o = byId[id] || landShapes[id] || placeAt[id], a = o.l ? landAnchor(o) : o.c; return [sx(a), sy(a)]; },
     has:function(id){ return !!byId[id]; }
   };
 };

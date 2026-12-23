@@ -4,6 +4,7 @@ var Study = (function(){
     find:    {name:'나라 찾기',   type:'map',    of:'country', ask:'지도에서 찾아보세요'},
     name:    {name:'나라 이름',   type:'choice', of:'country', ask:'색칠된 나라의 이름은?'},
     capital: {name:'수도',        type:'choice', of:'country', ask:'이 나라의 수도는?'},
+    climate: {name:'기후',        type:'choice', of:'place',   ask:'이곳의 기후는?'},
     culture: {name:'문화권',      type:'choice', of:'country', ask:'이 나라가 속한 문화권은?'},
     landfind:{name:'지형 찾기',   type:'map',    of:'land',    ask:'지도에서 찾아보세요'},
     landname:{name:'지형 이름',   type:'choice', of:'land',    ask:'표시된 곳의 이름은?'}
@@ -11,7 +12,7 @@ var Study = (function(){
   var GAP = [0,1,3,7,14,30];          // 상자별 다음 복습까지의 날짜
   var KEY = 'conas-worldmap-v1';
 
-  var countries = {}, lands = {};
+  var countries = {}, lands = {}, places = {};
   Object.keys(GEO_INFO).forEach(function(id){
     var g = GEO_INFO[id];
     countries[id] = { id:id, name:NAME_FIX[id] || g.n, region:regionOf(id,g), culture:cultureOf(id,g),
@@ -20,10 +21,14 @@ var Study = (function(){
   countries.XKX = {id:'XKX', name:'코소보', region:'eur', culture:'eu', quiz:false, core:false, capital:null, tip:''};
   LANDS.forEach(function(l){ lands[l.id] = {id:l.id, name:l.n, kind:l.t, tip:l.d, land:l}; });
 
-  function get(mode, id){ return MODES[mode].of === 'land' ? lands[id] : countries[id]; }
+  PLACES.forEach(function(p){ places[p.id] = p; });
+
+  function get(mode, id){ return {land:lands, place:places, country:countries}[MODES[mode].of][id]; }
 
   /* scope: {region, level:'core'|'all', kind} */
   function pool(mode, scope){
+    if (MODES[mode].of === 'place') return PLACES.filter(function(p){
+      return !scope.zone || scope.zone === 'all' || CLIMATE_GROUPS[scope.zone].of.indexOf(p.climate) >= 0; });
     if (MODES[mode].of === 'land')
       return Object.values(lands).filter(function(l){ return !scope.kind || scope.kind === 'all' || l.kind === scope.kind; });
     return Object.values(countries).filter(function(c){
@@ -41,12 +46,16 @@ var Study = (function(){
     return a;
   }
   function answerOf(mode, it){
-    return mode === 'capital' ? it.capital : mode === 'culture' ? CULTURES[it.culture].name : it.name;
+    return mode === 'capital' ? it.capital : mode === 'culture' ? CULTURES[it.culture].name : mode === 'climate' ? CLIMATES[it.climate].name : it.name;
   }
   function choices(mode, it, rnd){
     var right = answerOf(mode, it), rest;
     if (mode === 'culture') rest = shuffle(Object.values(CULTURES).map(function(c){ return c.name; }), rnd);
-    else {
+    else if (mode === 'climate') {
+      // 같은 기후대의 다른 기후를 먼저 넣어 헷갈리는 것끼리 고르게 한다
+      var zone = Object.values(CLIMATE_GROUPS).find(function(z){ return z.of.indexOf(it.climate) >= 0; });
+      rest = shuffle(zone.of, rnd).slice(0, 3).concat(shuffle(Object.keys(CLIMATES), rnd)).map(function(k){ return CLIMATES[k].name; });
+    } else {
       var level = it.core ? 'core' : 'all';
       var near = shuffle(pool(mode, MODES[mode].of === 'land' ? {kind:it.kind} : {region:it.region, level:level}), rnd);
       var far = shuffle(pool(mode, {level:'core'}), rnd);
@@ -82,7 +91,7 @@ var Study = (function(){
   }
   function reset(){ rec = {}; save(); }
 
-  return {MODES:MODES, countries:countries, lands:lands, get:get, pool:pool, shuffle:shuffle, answerOf:answerOf,
+  return {MODES:MODES, countries:countries, lands:lands, places:places, get:get, pool:pool, shuffle:shuffle, answerOf:answerOf,
     choices:choices, grade:grade, box:box, due:due, round:round, reset:reset, today:today,
     /* 백지도 색칠 단계: 위치나 이름 중 더 잘 외운 쪽 */
     level:function(id){ return Math.min(3, Math.max(box('find', id), box('name', id))); }};
