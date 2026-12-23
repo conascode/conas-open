@@ -240,21 +240,22 @@ var WorldMap = function(canvas, onTap){
       else { ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = o.halo || 'rgba(255,255,255,.9)'; ctx.strokeText(t, x, y); ctx.fillStyle = o.col || INK; }
       ctx.fillText(t, x, y);
     }
-    s.tags.forEach(function(t){
-      var o = byId[t.id] || landShapes[t.id], a = o.l ? landAnchor(o) : o.c;
-      text(t.text, sx(a), sy(a) - (o.l || o.size*v.k < 60 ? 28 : 0), {force:true, bold:true, fs:14, pill:t.color});
-    });
+    var br = h < 300 ? 8 : 10;
     s.badges.forEach(function(b){
       var o = byId[b.id] || landShapes[b.id], a = o && (o.l ? landAnchor(o) : o.c), q = b.at ? proj(b.at) : a;
       if (!q) return;
       var x = sx(q), y = sy(q), col = b.color || INK;
       if (x < -20 || x > w + 20 || y < -20 || y > h + 20) return;
-      if (b.at && a){ ctx.beginPath(); ctx.moveTo(sx(a), sy(a)); ctx.lineTo(x, y); ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.stroke(); }
+      if (b.at && a && !b.inside){ ctx.beginPath(); ctx.moveTo(sx(a), sy(a)); ctx.lineTo(x, y); ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.stroke(); }
       if (b.text){
-        ctx.beginPath(); ctx.arc(x, y, 10, 0, 7); ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
-        ctx.font = '700 12px "IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(b.text, x, y + .5);
-        boxes.push([x - 10, y - 10, x + 10, y + 10]);
+        ctx.beginPath(); ctx.arc(x, y, br, 0, 7); ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.font = '700 ' + (br + 2) + 'px "IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(b.text, x, y + .5);
+        boxes.push([x - br, y - br, x + br, y + br]);
       }
+    });
+    s.tags.forEach(function(t){
+      var o = byId[t.id] || landShapes[t.id], a = o.l ? landAnchor(o) : o.c;
+      text(t.text, sx(a), sy(a) - (o.l || o.size*v.k < 60 ? 28 : 0), {force:true, bold:true, fs:14, pill:t.color});
     });
     s.badges.forEach(function(b){
       var o = byId[b.id] || landShapes[b.id], a = o && (o.l ? landAnchor(o) : o.c), q = b.at ? proj(b.at) : a;
@@ -404,6 +405,7 @@ var WorldMap = function(canvas, onTap){
     set:function(o){ Object.assign(s, {marks:{}, tags:[], cap:null, climate:null, place:null, badges:[], lands:null, bands:false, west:null}, o); bv = null; draw(); },
     pickCountry:pickCountry, pickLand:pickLand, pickClimate:pickClimate,
     zoom:function(f){ stop(); go({k:v.k*f, x:w/2-(w/2-v.x)*f, y:h/2-(h/2-v.y)*f}); },
+    pins:function(){ return s.badges.filter(function(b){ return b.at; }).map(function(b){ var q = proj(b.at); return [b.text, sx(q), sy(q)]; }); },
     invert:function(x, y){ return proj.invert([(x - v.x) / v.k, (y - v.y) / v.k]); },
     /* 지역 이름 또는 {box:[[서,남],[동,북]]} */
     fitRegion:function(id){
@@ -435,7 +437,7 @@ var WorldMap = function(canvas, onTap){
     /* 고른 곳이 검색창이나 화면 밖에 가려지면 그만큼만 옮긴다 */
     reveal:function(id){
       resize(); var o = byId[id] || landShapes[id], a = !o ? proj(id) : o.l ? landAnchor(o) : o.c, x = sx(a), y = sy(a);
-      var dx = Math.max(50 - x, 0) || Math.min(w - 50 - x, 0), dy = Math.max(110 - y, 0) || Math.min(h - 70 - y, 0);
+      var dx = Math.max(50 - x, 0) || Math.min(w - 50 - x, 0), dy = Math.max(110 - y, 0) || Math.min(h - 90 - y, 0);
       if (dx || dy) go({k:v.k, x:v.x + dx, y:v.y + dy});
     },
     /* 테스트용: 화면 좌표 */

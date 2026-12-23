@@ -21,6 +21,8 @@ const url = 'file://' + path.join(__dirname, '../../index.html'), out = process.
         // 정답을 골라 끝까지 푼다. 첫 문제는 일부러 틀린다
         while (await p.locator('.choices').count()) {
           const want = await p.evaluate(() => Book.q[document.querySelector('.choices').dataset.q].answer);
+          if (part === 'app') assert.ok(await p.evaluate(() => { const q = Book.q[document.querySelector('.choices').dataset.q], pins = __map.pins(), r = document.querySelector('#map').getBoundingClientRect(), z = document.querySelector('#zfit').parentElement.getBoundingClientRect();
+            return (!q.view || pins.length >= 1) && pins.every(([t, x, y]) => t && x > 5 && y > 5 && x < r.width - 5 && y < r.height - 5 && !(x > z.left - r.left - 8 && y > z.top - r.top - 8)); }), id + ' 표시가 안 보임 ' + n);
           if (n === 0 || part === 'app') await shot(p, `${id}-q-${part}${n}`);
           const labels = await p.locator('.choices button').allTextContents();
           await p.locator('.choices button').nth(n ? labels.indexOf(want) : labels.findIndex(x => x !== want)).tap();
@@ -45,6 +47,6 @@ const url = 'file://' + path.join(__dirname, '../../index.html'), out = process.
     const d = await (await b.newContext({ viewport: { width: 1280, height: 800 } })).newPage(); d.on('pageerror', e => errs.push(String(e)));
     await d.goto(url); await d.click('[data-tab=lesson]'); await d.click('[data-act=lesson][data-v=europe]'); await d.waitForTimeout(600); await shot(d, 'desktop');
   }
-  await Promise.all([run(ids.slice(0, 4)), run(ids.slice(4, 8)), run(ids.slice(8)), taps()]);
+  await Promise.all([...[0, 1, 2, 3, 4, 5].map(k => run([ids[k], ids[11 - k]])), taps()]);
   assert.deepEqual(errs, []); console.log('통과'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });

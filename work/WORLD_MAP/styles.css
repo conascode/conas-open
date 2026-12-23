@@ -129,6 +129,8 @@ mark{background:#FCEBB6;color:inherit;font-weight:500;padding:0 3px;border-radiu
 .fig-t th,.fig-t td{border-bottom:1px solid var(--line);padding:6px;text-align:center}.fig-t th{font-weight:500;color:var(--soft);font-size:14px}
 body.playing .panel{max-height:62dvh}
 
+@media (max-width:899px){body.lesson #zin,body.lesson #zout{display:none}}
+
 @media (min-width:900px){
   body.lesson .panel,body.playing .panel{height:auto;max-height:none}
   .it.on{margin-inline:-24px;padding-inline:24px}.stick{top:-24px}

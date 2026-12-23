@@ -141,8 +141,8 @@
     quiz.pick = null; quiz.done = false; quiz.opts = m.type === 'choice' ? Study.choices(q.mode, it) : null;
     top_.innerHTML = '<div class="play-top"><div class="bar"><i style="width:' + quiz.i / quiz.list.length * 100 + '%"></i></div><span class="small">' + (quiz.i + 1) + '/' + quiz.list.length + '</span><button data-act="quit" aria-label="퀴즈 그만두기">✕</button></div>';
     showAsk();
-    if (m.of === 'book'){ quiz.view = questionView(it); project(quiz.view.polar ? 'polar' : pref.center); map.set(quiz.view); map.fitRegion(quiz.view.fit); return; }
-    project(pref.center);
+    if (m.of === 'book'){ quiz.view = questionView(it); project(centerFor(quiz.view, it.lesson)); map.set(quiz.view); map.fitRegion(quiz.view.fit); return; }
+    project(quiz.les ? centerFor({}, quiz.les) : pref.center);
     var marks = {}, tags = [];
     if (m.type === 'choice'){
       if (m.of !== 'place') marks[q.id] = SUN;
@@ -212,7 +212,7 @@
       (ok ? '' : '<p class="muted">고른 답: ' + given + '</p>') + (it.fig ? FIG[it.fig]() : '') + (it.tip ? '<p>' + it.tip + '</p>' : '') +
       (it.hide && C[it.target] ? factList(Book.factsOf(it.target)) : '') + '</div>' +
       '<button class="main-btn" data-act="next">' + (quiz.i + 1 < quiz.list.length ? '다음 문제' : '결과 보기') + '</button>');
-    map.set(questionView(it, true));
+    map.set(questionView(it, true)); if (it.target && !CONTINENTS[it.target]) map.reveal(it.target); else if (it.mark && it.mark[0]) map.reveal(it.mark[0]);
     panel.querySelector('.main-btn').focus({preventScroll:true});
   }
   function resultBook(z){
@@ -249,11 +249,11 @@
   /* 단원 지도. o: {hide:이름 숨김, target, color, name:대상 이름 보이기} */
   function lessonView(l, o){
     o = o || {};
-    var t = o.target, v = {labels:false, kinds:[], landLabels:false, snap:null, marks:{}, tags:[], badges:[], fit:l.box ? {box:l.box} : l.region || 'all'};
+    var no = '', t = o.target, v = {labels:false, kinds:[], landLabels:false, snap:null, marks:{}, tags:[], badges:[], fit:l.box ? {box:l.box} : l.region || 'all'};
     l.items.forEach(function(it, i){
       var id = it[0], b = {id:id, text:it[1], name:o.hide ? '' : Book.nameOf(id)};
-      if (CONTINENTS[id]) b.at = CONTINENTS[id][1]; else if (it[3] && it[3].at) b.at = it[3].at;
-      if (id === t && o.name) b.name = '';
+      if (CONTINENTS[id]) b.at = CONTINENTS[id][1]; else if (it[3] && it[3].at) { b.at = it[3].at; b.inside = it[3].in; }
+      if (id === t && o.name && !CONTINENTS[id]){ no = it[1]; return; }
       if (b.text || b.name) v.badges.push(b);
     });
     if (l.view === 'cont'){
@@ -268,14 +268,16 @@
     else if (l.view === 'gdp'){
       var rows = l.ranks.find(function(r){ return r.id === (o.rank || rank); }).rows, at = {}; rows.forEach(function(r, i){ at[r[0]] = i; });
       v.fill = function(id){ return id in at && !o.hide ? ['#E08E12','#F0A93A','#F5BE5A','#F8CF82','#FBE0A8'][Math.min(4, at[id])] : PALE; };
-      v.badges = o.hide ? [] : rows.map(function(r, i){ return {id:r[0], text:String(i + 1)}; });
+      v.badges = o.hide && !o.name ? [] : rows.map(function(r, i){ return {id:r[0], text:String(i + 1)}; }).filter(function(b){ if (b.id === t) no = b.text; return b.id !== t; });
     } else {
       var idx = {}; l.items.forEach(function(it, i){ idx[it[0]] = i; });
       v.fill = function(id){ return id in idx ? (t && C[t] ? '#FFFDF5' : PAL[idx[id] % PAL.length]) : PALE; };
     }
-    if (t && !CONTINENTS[t]){ v.marks[t] = o.color || SUN; if (o.name) v.tags = [{id:t, text:Book.nameOf(t), color:o.color || INK}]; }
+    if (t && !CONTINENTS[t]){ v.marks[t] = o.color || SUN; if (o.name) v.tags = [{id:t, text:(no ? no + ' ' : '') + Book.nameOf(t), color:o.color || INK}]; }
     return v;
   }
+  /* 유럽·아프리카·중동은 태평양 중심 지도의 끝에 걸리므로 대서양 중심으로 보여 준다 */
+  function centerFor(v, id){ return v.polar ? 'polar' : {europe:1, africa:1, mideast:1}[id] ? 11 : pref.center; }
   var PINS = {
     latpins:{bands:true, pins:[[[104,52],'A'],[[174.8,-41.3],'B'],[[166.7,-77.8],'C']]},
     eurasia:{box:[[-12,22],[142,62]], pins:[[[-.1,51.5],'A'],[[23.7,38],'B'],[[126.7,37.5],'C']]},
@@ -292,7 +294,7 @@
     }
     var s = typeof q.view === 'string' ? PINS[q.view] : q.view || {}, v = {labels:false, kinds:[], landLabels:false, snap:null, marks:{}, tags:[], badges:[],
       fit:s.box ? {box:s.box} : 'all', bands:!!s.bands, polar:!!s.polar, fill:function(id){ return s.fill && C[id] && s.fill[C[id].culture] || '#FFFDF5'; }};
-    v.badges = (s.pins || []).map(function(p){ return p.at ? p : {at:p[0], text:p[1]}; });
+    v.badges = (s.pins || []).map(function(p){ return Array.isArray(p) ? {at:p[0], text:p[1]} : p; });
     (s.marks || []).forEach(function(id){ v.marks[id] = '#F7D980'; });
     if (answered) q.mark.forEach(function(id){ v.marks[id] = GOOD; v.tags.push({id:id, text:C[id].name, color:GOOD}); });
     if (!s.box && (l.box || l.region) && !s.pins) v.fit = l.box ? {box:l.box} : l.region;
@@ -347,7 +349,7 @@
         '<b' + (veil ? ' class="hid"' : '') + '>' + Book.nameOf(it[0]) + '</b></button>' + dl(it[2]) + '</section>'; }).join('') +
       (rk ? chips(l.ranks, 'rank', rank) + '<ol class="rank">' + rk.rows.map(function(r, i){ return '<li><i>' + (i + 1) + '</i><b>' + (veil ? '<button class="cz" data-act="peek" aria-label="빈칸 열기"><span>' + Book.nameOf(r[0]) + '</span></button>' : Book.nameOf(r[0])) + '</b><span class="bar"><i style="width:' + Math.max(1, r[1] / rk.rows[0][1] * 100) + '%"></i></span><em>' + r[1] + '조</em></li>'; }).join('') + '</ol>' : '') +
       l.blocks.map(function(x){ return '<section class="it"><h2>' + x.h + '</h2><ul class="lines">' + x.lines.map(function(t){ return '<li>' + cz(t) + '</li>'; }).join('') + '</ul></section>'; }).join(''));
-    var v = lessonView(l, {hide:veil && l.view !== 'gdp'}); project(v.polar ? 'polar' : pref.center); map.set(v); if (!keepMap) map.fitRegion(v.fit);
+    var v = lessonView(l, {hide:veil && l.view !== 'gdp'}); project(centerFor(v, les)); map.set(v); if (!keepMap) map.fitRegion(v.fit);
   }
   function pickItem(id, scroll){
     var l = Book.lesson(les), el = document.getElementById('it-' + id); if (!el) return;
