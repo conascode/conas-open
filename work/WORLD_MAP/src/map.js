@@ -3,10 +3,10 @@ var WorldMap = function(canvas, onTap){
   var W = 1000, ctx = canvas.getContext('2d'), dpr = 1, w = 0, h = 0;
   var v = {k:1, x:0, y:0}, proj, H, shapes = [], byId = {}, landShapes = {}, lines = [], raf = 0, anim = 0;
   var INK = '#1D2F4F', TINT = ['#F8DDB4','#D3E6B6','#F5C9CB','#DDD0EC','#F7EBA6','#C9E3DC'];
-  var s = {fill:null, labels:true, kinds:[], landLabels:true, marks:{}, tags:[], snap:null, cap:null, climate:null, place:null};
+  var s = {fill:null, labels:true, kinds:[], landLabels:true, marks:{}, tags:[], snap:null, cap:null, climate:null, place:null, badges:[], lands:null, bands:false, west:null};
   var feats = topojson.feature(GEO_TOPO, GEO_TOPO.objects.c).features;
   var climF = Object.keys(CLIMATE_TOPO.objects).map(function(k){ return {id:k, f:topojson.feature(CLIMATE_TOPO, CLIMATE_TOPO.objects[k])}; });
-  var climP = null, landP = null, placeAt = {};
+  var climP = null, landP = null, placeAt = {}, polar = false, sphereP, gratP, uralP, mid = 0;
   var calm = matchMedia('(prefers-reduced-motion:reduce)');
 
   // 이웃한 나라끼리 다른 색
@@ -35,16 +35,25 @@ var WorldMap = function(canvas, onTap){
     return at;
   }
   function build(center){
-    proj = d3.geoNaturalEarth1().rotate([-center, 0]).fitWidth(W, {type:'Sphere'}).precision(.3);
+    // 'polar'는 북극을 가운데 둔 정거방위도법. 0도 경선이 오른쪽에 오고, 동경은 시계 반대 방향
+    polar = center === 'polar';
+    if (polar){
+      proj = d3.geoAzimuthalEquidistant().rotate([90, -90]).clipAngle(125).fitExtent([[20, 20], [W-20, W-20]], {type:'Sphere'}).precision(.3);
+      center = 0;
+    } else proj = d3.geoNaturalEarth1().rotate([-center, 0]).fitWidth(W, {type:'Sphere'}).precision(.3);
     var path = d3.geoPath(proj);
-    H = path.bounds({type:'Sphere'})[1][1];
+    H = polar ? W : path.bounds({type:'Sphere'})[1][1];
+    sphereP = new Path2D(path({type:'Sphere'})); gratP = new Path2D(path(d3.geoGraticule().step([30, 20]).extent([[-180, -90], [180, 90.1]])()));
+    // 러시아를 우랄산맥에서 나눠 칠하기 위한 서쪽 영역
+    uralP = new Path2D(path({type:'Polygon', coordinates:[[[19,40],[19,82],[68,82],[66,68],[60,64],[59,56],[60,50],[50,46],[48,40],[19,40]]]}) || '');
     shapes = feats.map(function(f, i){
       var polys = f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates;
       var parts = polys.map(function(c){ var p = {type:'Polygon', coordinates:c};
         return {g:c[0], a:path.area(p), b:path.bounds(p), c:path.centroid(p)}; })
         .filter(function(p){ return isFinite(p.b[0][0]); }).sort(function(a, b){ return b.a - a.a; });
+      if (!parts.length){ var no = {id:f.id, i:i, p:new Path2D(), c:[-9999,-9999], b:[[-9999,-9999],[-9999,-9999]], all:[[-9999,-9999],[-9999,-9999]], parts:[], size:0}; byId[f.id] = no; return no; }
       var m = parts[0], ring = m.g.map(proj);
-      if (m.b[1][0] - m.b[0][0] > W * .6 && f.id !== 'ATA'){
+      if (m.b[1][0] - m.b[0][0] > W * .6 && f.id !== 'ATA' && !polar){
         // 지도 가장자리에서 둘로 잘린 땅(그린란드)은 더 큰 쪽만 기준으로 삼는다
         var pts = ring, R = pts.filter(function(p){ return p[0] > W/2; }), Lf = pts.filter(function(p){ return p[0] <= W/2; });
         var side = R.length > Lf.length ? R : Lf, xs = side.map(function(p){ return p[0]; }), ys = side.map(function(p){ return p[1]; });
@@ -70,7 +79,8 @@ var WorldMap = function(canvas, onTap){
       }
       landShapes[l.id] = o;
     });
-    lines = [[0,'적도'],[23.44,'북회귀선'],[-23.44,'남회귀선']].map(function(q){
+    mid = center;
+    lines = polar ? [] : [[0,'적도'],[23.44,'북회귀선'],[-23.44,'남회귀선']].map(function(q){
       return {y:proj([center, q[0]])[1], a:proj([center - 179.9, q[0]])[0], b:proj([center + 179.9, q[0]])[0], n:q[1]};
     });
   }
@@ -134,6 +144,7 @@ var WorldMap = function(canvas, onTap){
 
   /* 땅과 기후는 화면보다 넓게 따로 그려 두고, 끌거나 확대하는 동안에는 그 그림을 옮겨 쓴다 */
   var base = document.createElement('canvas'), g = base.getContext('2d'), bv = null, moving = 0;
+  function latY(la){ return proj([mid, la])[1] * v.k + v.y; }
   function touchMove(){ clearTimeout(moving); moving = setTimeout(function(){ moving = 0; draw(); }, 110); }
   function blitBase(){
     var f = bv && v.k / bv.k, x = bv && v.x - (bv.x + bv.mx) * f, y = bv && v.y - (bv.y + bv.my) * f;
@@ -145,9 +156,10 @@ var WorldMap = function(canvas, onTap){
     var mx = Math.round(w * .3), my = Math.round(h * .3), bw = w + mx*2, bh = h + my*2;
     if (base.width !== Math.round(bw*dpr) || base.height !== Math.round(bh*dpr)){ base.width = Math.round(bw*dpr); base.height = Math.round(bh*dpr); }
     bv = {k:v.k, x:v.x, y:v.y, mx:mx, my:my, w:bw, h:bh};
-    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = '#BFDDE8'; g.fillRect(0, 0, bw, bh);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = polar ? '#EEF4F7' : '#BFDDE8'; g.fillRect(0, 0, bw, bh);
     g.setTransform(dpr*v.k, 0, 0, dpr*v.k, dpr*(v.x + mx), dpr*(v.y + my));
     g.lineJoin = 'round'; g.lineWidth = Math.min(1, .5 + v.k * .1) / v.k; g.strokeStyle = '#6B7F9A';
+    if (polar){ g.fillStyle = '#BFDDE8'; g.fill(sphereP); g.stroke(sphereP); }
     var marked = [];
     if (s.climate){
       climate();
@@ -163,11 +175,14 @@ var WorldMap = function(canvas, onTap){
       if (!visible(o.all, mx, my)) return;
       if (s.marks[o.id]) { marked.push(o); return; }
       g.fillStyle = (s.fill ? s.fill(o.id) : TINT[tint[o.i]]) || '#fff';
-      g.fill(o.p); g.stroke(o.p);
+      g.fill(o.p);
+      if (o.id === 'RUS' && s.west){ g.save(); g.clip(uralP); g.fillStyle = s.west; g.fill(o.p); g.restore(); }
+      g.stroke(o.p);
     });
     marked.forEach(function(o){
       g.fillStyle = s.marks[o.id]; g.strokeStyle = INK; g.lineWidth = 2 / v.k; g.fill(o.p); g.stroke(o.p);
     });
+    if (polar){ g.lineWidth = .8 / v.k; g.strokeStyle = 'rgba(29,47,79,.45)'; g.stroke(gratP); }
   }
   function paint(){
     if (!w) return;
@@ -175,6 +190,10 @@ var WorldMap = function(canvas, onTap){
     blitBase();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+    if (s.bands && !polar) [[90,60,'rgba(70,120,205,.38)'],[60,30,'rgba(120,180,110,.32)'],[30,-30,'rgba(233,120,60,.32)'],[-30,-60,'rgba(120,180,110,.32)'],[-60,-90,'rgba(70,120,205,.38)']].forEach(function(b){
+      var y0 = latY(b[0]), y1 = latY(b[1]); ctx.fillStyle = b[2]; ctx.fillRect(0, y0, w, y1 - y0);
+      ctx.fillStyle = '#fff'; if (b[1] > -90) ctx.fillRect(0, y1 - 1, w, 2);
+    });
     ctx.setLineDash([5, 5]); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(29,47,79,.4)';
     lines.forEach(function(l, i){
       if (!i) ctx.setLineDash([]); else ctx.setLineDash([5, 5]);
@@ -196,7 +215,7 @@ var WorldMap = function(canvas, onTap){
       var dk = proj([131.87, 37.24]); ctx.beginPath(); ctx.arc(sx(dk), sy(dk), 2.5, 0, 7); ctx.fillStyle = INK; ctx.fill();
     }
 
-    LANDS.forEach(function(l){ if (!s.marks[l.id] && s.kinds.indexOf(l.t) >= 0) paintLand(landShapes[l.id]); });
+    LANDS.forEach(function(l){ if (!s.marks[l.id] && (s.lands ? s.lands.indexOf(l.id) >= 0 : s.kinds.indexOf(l.t) >= 0)) paintLand(landShapes[l.id]); });
     LANDS.forEach(function(l){ if (s.marks[l.id]) paintLand(landShapes[l.id], s.marks[l.id]); });
 
     if (s.place){
@@ -221,10 +240,30 @@ var WorldMap = function(canvas, onTap){
       else { ctx.lineJoin = 'round'; ctx.lineWidth = 3; ctx.strokeStyle = o.halo || 'rgba(255,255,255,.9)'; ctx.strokeText(t, x, y); ctx.fillStyle = o.col || INK; }
       ctx.fillText(t, x, y);
     }
+    var br = h < 300 ? 8 : 10;
+    s.badges.forEach(function(b){
+      var o = byId[b.id] || landShapes[b.id], a = o && (o.l ? landAnchor(o) : o.c), q = b.at ? proj(b.at) : a;
+      if (!q) return;
+      var x = sx(q), y = sy(q), col = b.color || INK;
+      if (x < -20 || x > w + 20 || y < -20 || y > h + 20) return;
+      if (b.at && a && !b.inside){ ctx.beginPath(); ctx.moveTo(sx(a), sy(a)); ctx.lineTo(x, y); ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.stroke(); }
+      if (b.text){
+        ctx.beginPath(); ctx.arc(x, y, br, 0, 7); ctx.fillStyle = col; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.stroke();
+        ctx.font = '700 ' + (br + 2) + 'px "IBM Plex Sans KR","Apple SD Gothic Neo","Malgun Gothic",sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(b.text, x, y + .5);
+        boxes.push([x - br, y - br, x + br, y + br]);
+      }
+    });
     s.tags.forEach(function(t){
       var o = byId[t.id] || landShapes[t.id], a = o.l ? landAnchor(o) : o.c;
       text(t.text, sx(a), sy(a) - (o.l || o.size*v.k < 60 ? 28 : 0), {force:true, bold:true, fs:14, pill:t.color});
     });
+    s.badges.forEach(function(b){
+      var o = byId[b.id] || landShapes[b.id], a = o && (o.l ? landAnchor(o) : o.c), q = b.at ? proj(b.at) : a;
+      if (q && b.name) text(b.name, sx(q), sy(q) + (b.text ? 18 : 0), {bold:true});
+    });
+    if (polar) [[0,'0° 본초 자오선'],[90,'동경 90°'],[180,'180°'],[-90,'서경 90°']].forEach(function(m){ var q = proj([m[0], -24]); text(m[1], Math.max(44, Math.min(w - 44, sx(q))), sy(q), {fs:12, bold:true}); });
+    if (s.bands && !polar) [[72,'고위도'],[45,'중위도'],[7,'저위도'],[-45,'중위도'],[-70,'고위도']].forEach(function(m){ text(m[1], w - 34, latY(m[0]), {fs:13, bold:true}); });
+    if (s.bands && !polar) [60,30,-30,-60].forEach(function(m){ text(Math.abs(m) + '°', 20, latY(m), {fs:11}); });
     if (s.place && s.place.text) text(s.place.text, sx(pp), sy(pp) - 24, {force:true, bold:true, fs:14, pill:INK});
     var cc = s.cap && Study.countries[s.cap];
     if (cc && cc.capital && cc.capAt && byId[s.cap].size * v.k > 40){
@@ -282,7 +321,7 @@ var WorldMap = function(canvas, onTap){
   function pickLand(x, y){
     var best = null, bs = 1e9;
     LANDS.forEach(function(l){
-      if (s.kinds.indexOf(l.t) < 0) return;
+      if (s.lands ? s.lands.indexOf(l.id) < 0 : s.kinds.indexOf(l.t) < 0) return;
       var o = landShapes[l.id], score = 1e9;
       if (o.pts) for (var i = 1; i < o.pts.length; i++){
         var ax = sx(o.pts[i-1]), ay = sy(o.pts[i-1]), bx = sx(o.pts[i]), by = sy(o.pts[i]);
@@ -363,12 +402,15 @@ var WorldMap = function(canvas, onTap){
 
   return {
     build:function(c){ build(c); bv = null; draw(); },
-    set:function(o){ Object.assign(s, {marks:{}, tags:[], cap:null, climate:null, place:null}, o); bv = null; draw(); },
+    set:function(o){ Object.assign(s, {marks:{}, tags:[], cap:null, climate:null, place:null, badges:[], lands:null, bands:false, west:null}, o); bv = null; draw(); },
     pickCountry:pickCountry, pickLand:pickLand, pickClimate:pickClimate,
     zoom:function(f){ stop(); go({k:v.k*f, x:w/2-(w/2-v.x)*f, y:h/2-(h/2-v.y)*f}); },
+    pins:function(){ return s.badges.filter(function(b){ return b.at; }).map(function(b){ var q = proj(b.at); return [b.text, sx(q), sy(q)]; }); },
+    invert:function(x, y){ return proj.invert([(x - v.x) / v.k, (y - v.y) / v.k]); },
+    /* 지역 이름 또는 {box:[[서,남],[동,북]]} */
     fitRegion:function(id){
-      var r = REGIONS.find(function(x){ return x.id === id; });
-      if (!r || !r.box){ fit([[0, 0], [W, H * .86]], 0); return; }
+      var r = id && id.box ? id : REGIONS.find(function(x){ return x.id === id; });
+      if (polar || !r || !r.box){ fit([[0, 0], [W, polar ? H : H * .86]], 0); return; }
       var a = r.box[0], b = r.box[1], x = [], y = [];
       for (var i = 0; i <= 4; i++) for (var j = 0; j <= 4; j++){
         var p = proj([a[0]+(b[0]-a[0])*i/4 - (b[0] === 180 && i === 4 ? 1 : 0), a[1]+(b[1]-a[1])*j/4]); x.push(p[0]); y.push(p[1]);
@@ -395,7 +437,7 @@ var WorldMap = function(canvas, onTap){
     /* 고른 곳이 검색창이나 화면 밖에 가려지면 그만큼만 옮긴다 */
     reveal:function(id){
       resize(); var o = byId[id] || landShapes[id], a = !o ? proj(id) : o.l ? landAnchor(o) : o.c, x = sx(a), y = sy(a);
-      var dx = Math.max(50 - x, 0) || Math.min(w - 50 - x, 0), dy = Math.max(110 - y, 0) || Math.min(h - 70 - y, 0);
+      var dx = Math.max(50 - x, 0) || Math.min(w - 50 - x, 0), dy = Math.max(110 - y, 0) || Math.min(h - 90 - y, 0);
       if (dx || dy) go({k:v.k, x:v.x + dx, y:v.y + dy});
     },
     /* 테스트용: 화면 좌표 */

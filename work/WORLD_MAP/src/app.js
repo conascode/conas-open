@@ -11,7 +11,8 @@
   var tab = 'explore', sel = null, cult = null, zone = null, clim = null, spot = null, quiz = null;
   var map = WorldMap($('#map'), tap);
   window.__map = map;
-  map.build(pref.center);
+  var built = pref.center; map.build(built);
+  function project(c){ if (built !== c){ built = c; map.build(c); } }
 
   function regionName(id){ var r = REGIONS.find(function(x){ return x.id === id; }); return r ? r.name : ''; }
   function chips(list, act, cur){
@@ -67,7 +68,7 @@
       info = '<h1>' + c.name + '</h1>' + (c.capital ? '<p class="cap">수도 ' + c.capital + '</p>' : '') +
         (CAPITAL_NOTE[sel] ? '<p class="muted small">' + CAPITAL_NOTE[sel] + '</p>' : '') +
         (cu ? '<p class="muted">' + cu.name + (CULTURE_SKIP.indexOf(sel) >= 0 ? ' (교과서에 따라 다르게 나누기도 합니다)' : '') + '</p>' : '') +
-        (c.tip ? '<p>' + c.tip + '</p>' : '');
+        (c.tip ? '<p>' + c.tip + '</p>' : '') + factList(Book.factsOf(sel));
     } else if (sel && L[sel]){
       marks[sel] = SUN; tags = [{id:sel, text:L[sel].name, color:INK}];
       info = '<h1>' + L[sel].name + '</h1><p>' + L[sel].tip + '</p>';
@@ -116,7 +117,7 @@
     var of = M[pref.mode].of, land = of === 'land', place = of === 'place', scope = scopeNow();
     var n = Study.pool(pref.mode, scope).length, due = Study.due().length;
     setPanel((due ? '<button class="sub-btn" style="margin-top:0" data-act="review">오늘 복습할 문제 ' + due + '개 풀기</button>' : '') +
-      '<div class="field"' + (due ? '' : ' style="margin-top:0"') + '><h2>무엇을 외울까요?</h2>' + chips(Object.keys(M).map(function(k){ return {id:k, name:M[k].name}; }), 'mode', pref.mode) + '</div>' +
+      '<div class="field"' + (due ? '' : ' style="margin-top:0"') + '><h2>무엇을 외울까요?</h2>' + chips(Object.keys(M).filter(function(k){ return k !== 'book'; }).map(function(k){ return {id:k, name:M[k].name}; }), 'mode', pref.mode) + '</div>' +
       (land ? '<div class="field"><h2>종류</h2>' + chips([{id:'all',name:'전체'}].concat(kindList), 'qkind', pref.qkind) + '</div>'
         : place ? '<div class="field"><h2>기후</h2>' + chips([{id:'all',name:'전체'}].concat(zones), 'qzone', pref.zone) + '</div>'
         : '<div class="field"><h2>지역</h2>' + chips(REGIONS, 'region', pref.region) + '</div>' +
@@ -129,8 +130,10 @@
   }
 
   /* ───── 문제 풀기 ───── */
-  function start(list){
+  function start(list, opt){
+    document.body.classList.remove('lesson');
     quiz = {list:list.slice(), i:0, first:list.length, ok:0, wrong:[], pick:null, done:false};
+    Object.assign(quiz, opt);
     document.body.classList.add('playing'); ask(true);
   }
   function ask(fresh){
@@ -138,6 +141,8 @@
     quiz.pick = null; quiz.done = false; quiz.opts = m.type === 'choice' ? Study.choices(q.mode, it) : null;
     top_.innerHTML = '<div class="play-top"><div class="bar"><i style="width:' + quiz.i / quiz.list.length * 100 + '%"></i></div><span class="small">' + (quiz.i + 1) + '/' + quiz.list.length + '</span><button data-act="quit" aria-label="퀴즈 그만두기">✕</button></div>';
     showAsk();
+    if (m.of === 'book'){ quiz.view = questionView(it); project(centerFor(quiz.view, it.lesson)); map.set(quiz.view); map.fitRegion(quiz.view.fit); return; }
+    project(quiz.les ? centerFor({}, quiz.les) : pref.center);
     var marks = {}, tags = [];
     if (m.type === 'choice'){
       if (m.of !== 'place') marks[q.id] = SUN;
@@ -150,7 +155,7 @@
     if (m.type === 'choice') map.focus(q.id);
     else {
       // 지역을 골라 풀 때는 그 지역을, 아니면 전 세계를 보여 준다. 같은 화면이면 확대 상태를 유지한다.
-      var r = m.of === 'country' && !quiz.review ? pref.region : 'all';
+      var r = quiz.fit || (m.of === 'country' && !quiz.review ? pref.region : 'all');
       if (fresh || quiz.moved || r === 'all'){ if (r === 'all') map.home(); else map.fitRegion(r); }
       quiz.moved = false;
     }
@@ -158,7 +163,11 @@
   var NAMED = {capital:1, culture:1, climate:1};   // 이름을 보여 주고 다른 것을 묻는 문제
   function showAsk(){
     var q = quiz.list[quiz.i], m = M[q.mode], it = Study.get(q.mode, q.id), html = '';
-    if (m.type === 'map'){
+    if (m.of === 'book'){
+      html = '<h1 class="ask sm">' + it.ask + '</h1>' + (it.part === 'fact' && !it.hide ? '<p class="stem"><b>' + it.name + '</b><br>' + it.stem + '</p>' : it.stem ? '<div class="stem">' + it.stem + '</div>' : '') +
+        (it.fig ? FIG[it.fig]() : '') +
+        '<div data-q="' + it.id + '" class="choices' + (it.fixed ? ' n' + quiz.opts.length : '') + '">' + quiz.opts.map(function(o, i){ return '<button data-act="choose" data-v="' + i + '">' + o + '</button>'; }).join('') + '</div>';
+    } else if (m.type === 'map'){
       html = '<p class="muted">' + m.ask + '</p><h1 class="ask">' + it.name + '</h1>' +
         '<button class="main-btn" data-act="answer"' + (quiz.pick ? '' : ' disabled') + '>' + (quiz.pick ? '여기로 답하기' : '지도를 눌러 고르세요') + '</button>';
     } else {
@@ -178,6 +187,7 @@
       else { quiz.wrong.push(q); quiz.list.push({mode:q.mode, id:q.id, again:true}); }
     } else if (!ok) Study.grade(q.mode, q.id, false);
 
+    if (m.of === 'book') return judgeBook(it, ok, quiz.opts[given]);
     var marks = {}, tags = [{id:q.id, text:it.name, color:GOOD}], extra = '';
     if (m.of === 'place') tags = []; else marks[q.id] = GOOD;
     if (m.type === 'map' && !ok){
@@ -196,17 +206,170 @@
     if (m.type === 'map' && !ok){ quiz.moved = true; map.focus(q.id); }
     panel.querySelector('.main-btn').focus({preventScroll:true});
   }
+  function judgeBook(it, ok, given){
+    setPanel('<p class="verdict ' + (ok ? 'good">맞았습니다' : 'bad">틀렸습니다') + '</p>' +
+      '<div class="info" style="margin-top:4px"><h1>' + it.answer + '</h1>' + (it.answer !== it.name ? '<p class="cap">' + it.name + '</p>' : '') +
+      (ok ? '' : '<p class="muted">고른 답: ' + given + '</p>') + (it.fig ? FIG[it.fig]() : '') + (it.tip ? '<p>' + it.tip + '</p>' : '') +
+      (it.hide && C[it.target] ? factList(Book.factsOf(it.target)) : '') + '</div>' +
+      '<button class="main-btn" data-act="next">' + (quiz.i + 1 < quiz.list.length ? '다음 문제' : '결과 보기') + '</button>');
+    map.set(questionView(it, true)); if (it.target && !CONTINENTS[it.target]) map.reveal(it.target); else if (it.mark && it.mark[0]) map.reveal(it.mark[0]);
+    panel.querySelector('.main-btn').focus({preventScroll:true});
+  }
+  function resultBook(z){
+    setPanel('<div class="info" style="margin-top:0"><h1>' + z.first + '문제 중 ' + z.ok + '개를 한 번에 맞혔습니다</h1></div>' +
+      (z.wrong.length ? '<ul class="rows">' + z.wrong.map(function(q){ var it = Study.get(q.mode, q.id);
+        return '<li class="plain"><b>' + it.name + '</b><span class="wide">' + (it.answer && it.answer !== it.name ? it.answer : M[q.mode].name) + '</span></li>'; }).join('') + '</ul>' +
+        '<button class="main-btn" data-act="retry">틀린 문제 다시 풀기</button>' : '<button class="main-btn" data-act="again">이어서 더 풀기</button>') +
+      '<button class="sub-btn" data-act="backles">' + (z.les ? '단원으로 돌아가기' : '단원 목록으로') + '</button>');
+    project(pref.center); map.set({labels:true}); map.fitRegion('all');
+  }
   function result(){
+    if (quiz.book){ document.body.classList.remove('playing'); top_.innerHTML = ''; return resultBook(quiz); }
     var z = quiz; document.body.classList.remove('playing'); top_.innerHTML = '';
     setPanel('<div class="info" style="margin-top:0"><h1>' + z.first + '문제 중 ' + z.ok + '개를 한 번에 맞혔습니다</h1></div>' +
       (z.wrong.length ? '<ul class="rows">' + z.wrong.map(function(q){ var it = Study.get(q.mode, q.id);
+        if (q.mode === 'book') return '<li class="plain"><b>' + it.name + '</b><span class="wide">' + it.answer + '</span></li>';
         return '<li><button data-act="go" data-v="' + q.id + '"><b>' + it.name + '</b><span class="wide">' + (NAMED[q.mode] ? Study.answerOf(q.mode, it) : '지도에서 보기') + '</span></button></li>'; }).join('') + '</ul>' +
         '<button class="main-btn" data-act="retry">틀린 문제 다시 풀기</button>' : '<button class="main-btn" data-act="again">이어서 더 풀기</button>') +
       '<button class="sub-btn" data-act="setup">다른 문제 고르기</button>');
+    project(pref.center);
     var marks = {}; z.wrong.forEach(function(q){ marks[q.id] = BAD; });
     z.list.forEach(function(q){ if (!marks[q.id]) marks[q.id] = GOOD; });
     map.set({fill:function(){ return '#FFFFFF'; }, labels:false, kinds:[], landLabels:false, snap:null, marks:marks});
     map.fitRegion(z.review || M[z.list[0].mode].of !== 'country' ? 'all' : pref.region);
+  }
+
+  /* ───── 단원 ───── */
+  var les = null, veil = false, rank = 'top', PALE = '#F4F2EA', PAL = ['#F3C9A5','#C5DEA2','#F1B6BA','#CDBCE6','#F2E08A','#A9D3D9','#E9B7D3','#B7C8EE'];
+  function factList(a){ return a.length ? '<dl class="facts">' + a.map(function(f){ return '<div><dt>' + f[0] + '</dt><dd>' + f[1] + '</dd></div>'; }).join('') + '</dl>' : ''; }
+  function continentOf(id){
+    var g = GEO_INFO[id]; if (!g || id === 'ATA') return null;
+    return {Asia:'asia', Europe:'europe', Africa:'africa', Oceania:'oceania', Americas:g.s === 'South America' ? 'samerica' : 'namerica'}[g.r] || null;
+  }
+  /* 단원 지도. o: {hide:이름 숨김, target, color, name:대상 이름 보이기} */
+  function lessonView(l, o){
+    o = o || {};
+    var no = '', t = o.target, v = {labels:false, kinds:[], landLabels:false, snap:null, marks:{}, tags:[], badges:[], fit:l.box ? {box:l.box} : l.region || 'all'};
+    l.items.forEach(function(it, i){
+      var id = it[0], b = {id:id, text:it[1], name:o.hide ? '' : Book.nameOf(id)};
+      if (CONTINENTS[id]) b.at = CONTINENTS[id][1]; else if (it[3] && it[3].at) { b.at = it[3].at; b.inside = it[3].in; }
+      if (id === t && o.name && !CONTINENTS[id]){ no = it[1]; return; }
+      if (b.text || b.name) v.badges.push(b);
+    });
+    if (l.view === 'cont'){
+      var paint = function(c){ return !c ? PALE : c === t ? (o.color || SUN) : CONTINENTS[t] ? '#FBFAF3' : CONTINENTS[c][2]; };
+      v.fill = function(id){ return paint(id === 'RUS' ? 'asia' : continentOf(id)); }; v.west = paint('europe');
+      v.lands = l.items.map(function(i){ return i[0]; }).filter(function(id){ return L[id]; });
+      if (CONTINENTS[t] && o.name) v.badges.forEach(function(b){ if (b.id === t) b.name = Book.nameOf(t); });
+    } else if (l.view === 'land'){
+      v.fill = function(){ return '#FBFAF3'; }; v.lands = l.items.map(function(i){ return i[0]; });
+    } else if (l.view === 'lat'){ v.fill = function(){ return '#fff'; }; v.bands = true; }
+    else if (l.view === 'polar'){ v.polar = true; v.fill = function(){ return '#FBFAF3'; }; }
+    else if (l.view === 'gdp'){
+      var rows = l.ranks.find(function(r){ return r.id === (o.rank || rank); }).rows, at = {}; rows.forEach(function(r, i){ at[r[0]] = i; });
+      v.fill = function(id){ return id in at && !o.hide ? ['#E08E12','#F0A93A','#F5BE5A','#F8CF82','#FBE0A8'][Math.min(4, at[id])] : PALE; };
+      v.badges = o.hide && !o.name ? [] : rows.map(function(r, i){ return {id:r[0], text:String(i + 1)}; }).filter(function(b){ if (b.id === t) no = b.text; return b.id !== t; });
+    } else {
+      var idx = {}; l.items.forEach(function(it, i){ idx[it[0]] = i; });
+      v.fill = function(id){ return id in idx ? (t && C[t] ? '#FFFDF5' : PAL[idx[id] % PAL.length]) : PALE; };
+    }
+    if (t && !CONTINENTS[t]){ v.marks[t] = o.color || SUN; if (o.name) v.tags = [{id:t, text:(no ? no + ' ' : '') + Book.nameOf(t), color:o.color || INK}]; }
+    return v;
+  }
+  /* 유럽·아프리카·중동은 태평양 중심 지도의 끝에 걸리므로 대서양 중심으로 보여 준다 */
+  function centerFor(v, id){ return v.polar ? 'polar' : {europe:1, africa:1, mideast:1}[id] ? 11 : pref.center; }
+  var PINS = {
+    latpins:{bands:true, pins:[[[104,52],'A'],[[174.8,-41.3],'B'],[[166.7,-77.8],'C']]},
+    eurasia:{box:[[-12,22],[142,62]], pins:[[[-.1,51.5],'A'],[[23.7,38],'B'],[[126.7,37.5],'C']]},
+    heritage:{pins:[[[-72,-13.5],'A'],[[100.5,14.5],'B']]},
+    lang:{box:[[-12,35],[17,60]], marks:['GBR','FRA','PRT','ESP'], pins:[[[-1.5,52.6],'A'],[[2.5,46.8],'B'],[[-8,39.6],'C'],[[-3.7,40],'D']]},
+    polarpins:{polar:true, pins:[[[-42,72],'A'],[[-153,65],'B']]}
+  };
+  function questionView(q, answered){
+    var l = Book.lesson(q.lesson);
+    if (q.part !== 'app'){
+      // 지형·나라를 묻는 문제는 가린 채로, 답한 뒤에는 이름과 함께 보여 준다
+      if (answered) return lessonView(l, {hide:!q.rank, target:q.target, color:GOOD, name:true, rank:q.rank});
+      return lessonView(l, {hide:true, target:q.hide ? null : q.target, name:q.part === 'fact', rank:q.rank});
+    }
+    var s = typeof q.view === 'string' ? PINS[q.view] : q.view || {}, v = {labels:false, kinds:[], landLabels:false, snap:null, marks:{}, tags:[], badges:[],
+      fit:s.box ? {box:s.box} : 'all', bands:!!s.bands, polar:!!s.polar, fill:function(id){ return s.fill && C[id] && s.fill[C[id].culture] || '#FFFDF5'; }};
+    v.badges = (s.pins || []).map(function(p){ return Array.isArray(p) ? {at:p[0], text:p[1]} : p; });
+    (s.marks || []).forEach(function(id){ v.marks[id] = '#F7D980'; });
+    if (answered) q.mark.forEach(function(id){ v.marks[id] = GOOD; v.tags.push({id:id, text:C[id].name, color:GOOD}); });
+    if (!s.box && (l.box || l.region) && !s.pins) v.fit = l.box ? {box:l.box} : l.region;
+    return v;
+  }
+  var FIG = {
+    pop:function(){
+      var d = [['(가)',24,73,3,155],['(나)',46,51,3,100],['(다)',13,65,22,97]];
+      return '<svg class="fig" viewBox="0 0 320 172" role="img" aria-label="(가) 0~14세 24%, 성비 155. (나) 0~14세 46%, 성비 100. (다) 0~14세 13%, 65세 이상 22%, 성비 97.">' +
+        [0,50,100].map(function(p){ var y = 130 - p * 1.1; return '<path d="M34 ' + y + 'H286" stroke="#D5DEE6"/><text x="28" y="' + (y + 4) + '" text-anchor="end">' + p + '</text><text x="292" y="' + (y + 4) + '">' + p * 2 + '</text>'; }).join('') +
+        '<text x="4" y="12">%</text><text x="292" y="12">성비</text>' +
+        d.map(function(r, i){ var x = 62 + i * 78, y = 130; return [['#8CC58A',r[1]],['#9CC3EA',r[2]],['#F2B3AC',r[3]]].map(function(b){ y -= b[1] * 1.1; return '<rect x="' + x + '" y="' + y + '" width="40" height="' + b[1] * 1.1 + '" fill="' + b[0] + '"/>'; }).join('') +
+          '<circle cx="' + (x + 20) + '" cy="' + (130 - r[4] * .55) + '" r="5" fill="#C6362B" stroke="#fff" stroke-width="1.5"/><text x="' + (x + 20) + '" y="146" text-anchor="middle">' + r[0] + '</text>'; }).join('') +
+        [['#8CC58A','0~14세',34],['#9CC3EA','15~64세',100],['#F2B3AC','65세 이상',172]].map(function(k){ return '<rect x="' + k[2] + '" y="156" width="10" height="10" fill="' + k[0] + '"/><text x="' + (k[2] + 14) + '" y="165">' + k[1] + '</text>'; }).join('') +
+        '<circle cx="256" cy="161" r="4.5" fill="#C6362B"/><text x="264" y="165">성비</text></svg>';
+    },
+    clim:function(){
+      return '<table class="fig-t"><tr><th>지역</th><th>1월 기온</th><th>7월 강수량</th></tr><tr><td>(가)</td><td>+0.9℃</td><td>-84.2mm</td></tr><tr><td>(나)</td><td>-6.3℃</td><td>+206.3mm</td></tr><tr><td>(다)</td><td>+5.3℃</td><td>-122.0mm</td></tr></table><p class="muted small">세 지역 평균과의 차이입니다.</p>';
+    }
+  };
+  function bar(d){ return '<span class="bar"><i style="width:' + (d.n ? d.ok / d.n * 100 : 0) + '%"></i></span><em>' + d.ok + '/' + d.n + '</em>'; }
+  function lessonHome(){
+    les = null; document.body.classList.add('lesson');
+    var part = '', all = Book.done(), apps = Book.done(null, 'app');
+    setPanel('<div class="info" style="margin-top:0"><h1>단원별로 공부하기</h1><p class="muted">단원을 골라 정리를 읽고, 가리고 외운 뒤 문제를 푸세요. 맞힌 문제 ' + all.ok + '/' + all.n + '</p></div>' +
+      '<ul class="rows">' + Book.lessons.map(function(l){
+        var h = l.part !== part ? '<li class="part">' + l.part + '</li>' : ''; part = l.part;
+        return h + '<li><button data-act="lesson" data-v="' + l.id + '"><b>' + l.name + '</b>' + bar(Book.done(l.id)) + '</button></li>'; }).join('') + '</ul>' +
+      '<button class="main-btn" data-act="bookq" data-v="fact">전 단원 섞어 10문제</button>' +
+      '<button class="sub-btn" data-act="bookq" data-v="app">적용 문제 모두 풀기 (' + apps.ok + '/' + apps.n + ')</button>');
+    project(pref.center); map.set({labels:true, kinds:[], snap:null}); map.fitRegion('all');
+  }
+  function cz(t){
+    return t.replace(Book.CLOZE, function(_, b){ var a = b.split('/')[0];
+      return veil ? '<button class="cz" data-act="peek" aria-label="빈칸 열기"><span>' + a + '</span></button>' : '<mark>' + a + '</mark>'; });
+  }
+  function lessonPage(keepMap){
+    var l = Book.lesson(les), d = function(p){ return Book.done(l.id, p); }, b = d('blank'), f = d('fact'), a = d('app');
+    var ctry = l.items.filter(function(i){ return C[i[0]]; }).length;
+    document.body.classList.add('lesson');
+    var dl = function(lines){ return '<dl class="facts">' + lines.map(function(t){ var p = t.split('|'); return '<div><dt>' + p[0] + '</dt><dd>' + cz(p[1]) + '</dd></div>'; }).join('') + '</dl>'; };
+    var rk = l.ranks.length && l.ranks.find(function(r){ return r.id === rank; });
+    setPanel('<button class="text-btn back" data-act="backhome">단원 목록</button><div class="info" style="margin-top:0"><h1>' + l.name + '</h1><p class="muted">' + l.intro + '</p></div>' +
+      '<div class="tasks">' + (b.n ? '<button data-act="bookq" data-v="blank"><b>지도 빈칸</b><span>' + b.ok + '/' + b.n + '</span></button>' : '') +
+      '<button data-act="bookq" data-v="fact"><b>내용 문제</b><span>' + f.ok + '/' + f.n + '</span></button>' +
+      (a.n ? '<button data-act="bookq" data-v="app"><b>적용 문제</b><span>' + a.ok + '/' + a.n + '</span></button>' : '') +
+      (ctry ? '<button data-act="bookfind"><b>지도에서 찾기</b><span>' + ctry + '개 나라</span></button>' : '') + '</div>' +
+      '<div class="stick">' + seg([{id:'0',name:'정리 보기'},{id:'1',name:'가리고 외우기'}], 'veil', veil ? '1' : '0') + '</div>' +
+      '<p id="lat" class="latinfo" hidden></p>' +
+      (l.common.length ? '<section class="it"><h2>공통</h2>' + dl(l.common) + '</section>' : '') +
+      l.items.map(function(it){ return '<section class="it" id="it-' + it[0] + '"><button class="it-h" data-act="pick" data-v="' + it[0] + '">' + (it[1] ? '<i>' + it[1] + '</i>' : '') +
+        '<b' + (veil ? ' class="hid"' : '') + '>' + Book.nameOf(it[0]) + '</b></button>' + dl(it[2]) + '</section>'; }).join('') +
+      (rk ? chips(l.ranks, 'rank', rank) + '<ol class="rank">' + rk.rows.map(function(r, i){ return '<li><i>' + (i + 1) + '</i><b>' + (veil ? '<button class="cz" data-act="peek" aria-label="빈칸 열기"><span>' + Book.nameOf(r[0]) + '</span></button>' : Book.nameOf(r[0])) + '</b><span class="bar"><i style="width:' + Math.max(1, r[1] / rk.rows[0][1] * 100) + '%"></i></span><em>' + r[1] + '조</em></li>'; }).join('') + '</ol>' : '') +
+      l.blocks.map(function(x){ return '<section class="it"><h2>' + x.h + '</h2><ul class="lines">' + x.lines.map(function(t){ return '<li>' + cz(t) + '</li>'; }).join('') + '</ul></section>'; }).join(''));
+    var v = lessonView(l, {hide:veil && l.view !== 'gdp'}); project(centerFor(v, les)); map.set(v); if (!keepMap) map.fitRegion(v.fit);
+  }
+  function pickItem(id, scroll){
+    var l = Book.lesson(les), el = document.getElementById('it-' + id); if (!el) return;
+    panel.querySelectorAll('.it.on').forEach(function(x){ x.classList.remove('on'); }); el.classList.add('on');
+    el.querySelector('.it-h b').classList.remove('hid');
+    if (scroll) panel.scrollTop += el.getBoundingClientRect().top - panel.getBoundingClientRect().top - 62;
+    map.set(lessonView(l, {hide:veil, target:id, color:SUN, name:true})); if (!CONTINENTS[id]) map.reveal(id);
+  }
+  function tapLesson(x, y){
+    var l = les && Book.lesson(les); if (!l) return;
+    if (l.view === 'lat'){
+      var g = map.invert(x, y); if (!g || Math.abs(g[1]) > 90) return;
+      var a = Math.abs(g[1]), z = a < 30 ? '저위도. 일사량이 많고 기온이 높습니다.' : a < 60 ? '중위도. 계절에 따라 일사량 차이가 큽니다.' : '고위도. 일사량이 적고 기온이 낮습니다.';
+      var t = (a < .5 ? '적도' : (g[1] > 0 ? '북위 ' : '남위 ') + Math.round(a) + '°'), el = $('#lat'); el.hidden = false; el.textContent = t + ', ' + z; panel.scrollTop = el.offsetTop - panel.offsetTop - 70;
+      map.set(Object.assign(lessonView(l), {place:{at:g, text:t}})); return;
+    }
+    var id = l.view === 'land' || l.view === 'cont' ? map.pickLand(x, y) : null;
+    if (!id) id = map.pickCountry(x, y);
+    if (l.view === 'cont' && id && !L[id]){ var q = map.invert(x, y); id = id === 'RUS' && q[0] > 0 && q[0] < 60 ? 'europe' : continentOf(id); }
+    if (id) pickItem(id, true);
   }
 
   /* ───── 내 백지도 ───── */
@@ -224,10 +387,11 @@
   }
 
   function open(t, stay){
-    tab = t; quiz = null; document.body.classList.remove('playing');
+    tab = t; quiz = null; document.body.classList.remove('playing', 'lesson'); if (t !== 'lesson') project(pref.center);
     document.querySelectorAll('#tabs button').forEach(function(b){ if (b.dataset.tab === t) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     top_.innerHTML = '';
     if (t === 'explore'){ searchBox(); explore(); if (!stay) map.home(); }
+    else if (t === 'lesson'){ if (stay && les) lessonPage(); else lessonHome(); }
     else if (t === 'quiz'){ setup(); map.fitRegion(quizRegion()); }
     else { record(); map.fitRegion('all'); }
   }
@@ -248,7 +412,8 @@
       if (!id) return;
       if (id === quiz.pick) return judge(id);
       quiz.pick = id; var mk = {}; mk[id] = SUN; map.set(Object.assign({}, quiz.view, {marks:mk})); showAsk();
-    } else if (tab === 'explore' && pref.layer === 'climate'){
+    } else if (tab === 'lesson') tapLesson(x, y);
+    else if (tab === 'explore' && pref.layer === 'climate'){
       var hit = map.pickClimate(x, y), c = hit && C[map.pickCountry(x, y)];
       clim = hit ? hit.id : null; zone = clim && zoneOf(clim); spot = hit ? {at:hit.at, text:c ? c.name : '고른 곳', note:c && CLIMATE_NOTE[c.id]} : null;
       explore(); if (hit) map.reveal(hit.at);
@@ -267,7 +432,7 @@
     kind:function(x){ pref.kind = x; sel = null; keep(); explore(); },
     cult:function(x){ cult = cult === x ? null : x; sel = null; explore(); if (cult) map.fitRegion('all'); },
     jump:function(x){ sel = null; explore(); map.fitRegion(x); },
-    center:function(){ pref.center = pref.center === 150 ? 11 : 150; keep(); map.build(pref.center); explore(); map.fitRegion('all'); },
+    center:function(){ pref.center = pref.center === 150 ? 11 : 150; keep(); project(pref.center); explore(); map.fitRegion('all'); },
     go:show,
     mode:function(x){ pref.mode = x; keep(); setup(); map.fitRegion(quizRegion()); },
     qzone:function(x){ pref.zone = x; keep(); setup(); },
@@ -275,19 +440,28 @@
     level:function(x){ pref.level = x; keep(); setup(); },
     qkind:function(x){ pref.qkind = x; keep(); setup(); },
     start:function(){ start(Study.round(pref.mode, scopeNow(), 10)); },
-    again:function(){ if (quiz && quiz.review) open('quiz'); else act.start(); },
-    review:function(){ var l = Study.shuffle(Study.due()).slice(0, 15); start(l); quiz.review = true; },
-    retry:function(){ var r = quiz.review; start(quiz.wrong.map(function(q){ return {mode:q.mode, id:q.id}; })); quiz.review = r; },
+    again:function(){ if (quiz && quiz.book){ if (quiz.book === 'find') act.bookfind(); else act.bookq(quiz.book); } else if (quiz && quiz.review) open('quiz'); else act.start(); },
+    lesson:function(x){ les = x; veil = false; rank = 'top'; lessonPage(); },
+    backhome:function(){ lessonHome(); }, backles:function(){ open('lesson', true); },
+    veil:function(x){ veil = x === '1'; lessonPage(true); },
+    rank:function(x){ rank = x; lessonPage(true); },
+    pick:function(x){ pickItem(x); },
+    peek:function(x, el){ el.classList.toggle('open'); },
+    bookq:function(p){ start(Study.round('book', {lesson:les, part:p}, p === 'app' ? 30 : 10), {book:p, les:les}); },
+    bookfind:function(){ var l = Book.lesson(les);
+      start(Study.shuffle(l.items.filter(function(i){ return C[i[0]]; })).slice(0, 10).map(function(i){ return {mode:'find', id:i[0]}; }), {book:'find', les:les, fit:l.box ? {box:l.box} : l.region}); },
+    review:function(){ var l = Study.shuffle(Study.due()).slice(0, 15); start(l, {review:true}); },
+    retry:function(){ start(quiz.wrong.map(function(q){ return {mode:q.mode, id:q.id}; }), {review:quiz.review, book:quiz.book, les:quiz.les, fit:quiz.fit}); },
     answer:function(){ if (quiz.pick) judge(quiz.pick); },
     choose:function(x){ if (!quiz.done) judge(+x); },
     next:function(){ quiz.i++; if (quiz.i < quiz.list.length) ask(); else result(); },
-    quit:function(){ open('quiz'); }, setup:function(){ open('quiz'); },
+    quit:function(){ if (quiz.book) open('lesson', true); else open('quiz'); }, setup:function(){ open('quiz'); },
     train:function(x){ pref.region = x; if (M[pref.mode].of !== 'country') pref.mode = 'find'; keep(); open('quiz'); },
     reset:function(){ if (confirm('외운 기록을 모두 지울까요? 되돌릴 수 없습니다.')){ Study.reset(); record(); } }
   };
   document.addEventListener('click', function(e){
     var b = e.target.closest('[data-act],[data-tab]'); if (!b || b.disabled) return;
-    if (b.dataset.tab){ sel = cult = zone = clim = spot = null; open(b.dataset.tab); } else act[b.dataset.act](b.dataset.v);
+    if (b.dataset.tab){ sel = cult = zone = clim = spot = null; open(b.dataset.tab); } else act[b.dataset.act](b.dataset.v, b);
   });
   document.addEventListener('keydown', function(e){
     if (!quiz || e.isComposing) return;
@@ -297,7 +471,9 @@
   $('#zin').onclick = function(){ map.zoom(1.8); };
   $('#zout').onclick = function(){ map.zoom(1 / 1.8); };
   $('#zfit').onclick = function(){
-    if (quiz || tab === 'quiz') map.fitRegion(quizRegion()); else map.fitRegion('all');
+    if (quiz && (quiz.fit || quiz.view && quiz.view.fit)) map.fitRegion(quiz.fit || quiz.view.fit);
+    else if (tab === 'lesson' && les && !quiz) map.fitRegion(lessonView(Book.lesson(les)).fit);
+    else if (quiz || tab === 'quiz') map.fitRegion(quizRegion()); else map.fitRegion('all');
   };
   open('explore');
 })();
