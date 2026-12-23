@@ -351,11 +351,12 @@
       l.blocks.map(function(x){ return '<section class="it"><h2>' + x.h + '</h2><ul class="lines">' + x.lines.map(function(t){ return '<li>' + cz(t) + '</li>'; }).join('') + '</ul></section>'; }).join(''));
     var v = lessonView(l, {hide:veil && l.view !== 'gdp'}); project(centerFor(v, les)); map.set(v); if (!keepMap) map.fitRegion(v.fit);
   }
+  function stickH(){ return panel.querySelector('.stick').offsetHeight; }
   function pickItem(id, scroll){
     var l = Book.lesson(les), el = document.getElementById('it-' + id); if (!el) return;
     panel.querySelectorAll('.it.on').forEach(function(x){ x.classList.remove('on'); }); el.classList.add('on');
     el.querySelector('.it-h b').classList.remove('hid');
-    if (scroll) panel.scrollTop += el.getBoundingClientRect().top - panel.getBoundingClientRect().top - 62;
+    if (scroll) panel.scrollTop += el.getBoundingClientRect().top - panel.getBoundingClientRect().top - stickH();
     map.set(lessonView(l, {hide:veil, target:id, color:SUN, name:true})); if (!CONTINENTS[id]) map.reveal(id);
   }
   function tapLesson(x, y){
@@ -363,7 +364,7 @@
     if (l.view === 'lat'){
       var g = map.invert(x, y); if (!g || Math.abs(g[1]) > 90) return;
       var a = Math.abs(g[1]), z = a < 30 ? '저위도. 일사량이 많고 기온이 높습니다.' : a < 60 ? '중위도. 계절에 따라 일사량 차이가 큽니다.' : '고위도. 일사량이 적고 기온이 낮습니다.';
-      var t = (a < .5 ? '적도' : (g[1] > 0 ? '북위 ' : '남위 ') + Math.round(a) + '°'), el = $('#lat'); el.hidden = false; el.textContent = t + ', ' + z; panel.scrollTop = el.offsetTop - panel.offsetTop - 70;
+      var t = (a < .5 ? '적도' : (g[1] > 0 ? '북위 ' : '남위 ') + Math.round(a) + '°'), el = $('#lat'); el.hidden = false; el.textContent = t + ', ' + z; panel.scrollTop = el.offsetTop - panel.offsetTop - stickH();
       map.set(Object.assign(lessonView(l), {place:{at:g, text:t}})); return;
     }
     var id = l.view === 'land' || l.view === 'cont' ? map.pickLand(x, y) : null;

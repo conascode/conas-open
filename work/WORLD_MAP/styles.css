@@ -129,7 +129,50 @@ mark{background:#FCEBB6;color:inherit;font-weight:500;padding:0 3px;border-radiu
 .fig-t th,.fig-t td{border-bottom:1px solid var(--line);padding:6px;text-align:center}.fig-t th{font-weight:500;color:var(--soft);font-size:14px}
 body.playing .panel{max-height:62dvh}
 
-@media (max-width:899px){body.lesson #zin,body.lesson #zout{display:none}}
+/* 휴대폰: 지도를 크게 보이도록 글자와 여백을 줄인다. 검색창은 16px보다 작으면 iOS가 화면을 확대하므로 그대로 둔다 */
+@media (max-width:899px){
+  body.lesson #zin,body.lesson #zout{display:none}
+  .zoom{right:8px;bottom:8px}.zoom button{width:40px;height:40px;font-size:20px}
+  .map-top{padding:calc(8px + env(safe-area-inset-top)) 8px 0}
+  .search input{height:42px}
+  .play-top{height:38px}.play-top button{height:36px;font-size:17px}
+  .tabs button{height:46px;font-size:14px}
+
+  .panel{max-height:44dvh;padding:10px 14px;font-size:14px;line-height:1.5}
+  body.lesson .panel{height:48dvh;max-height:48dvh;padding-top:8px}
+  body.playing .panel{max-height:50dvh;padding-bottom:calc(10px + env(safe-area-inset-bottom))}
+  .small,.muted,.facts dt,.tasks span,.rows em,.rows .wide,.rank em,.fig-t th{font-size:13px}
+  .info{margin-top:8px}
+  .info h1,.ask{font-size:18px}
+  .ask.sm{font-size:16px}
+  .info .cap{font-size:14px;margin-top:0}
+  .info p+p{margin-top:3px}
+  .verdict{font-size:14px}
+  .field{margin-top:10px}.field>h2{font-size:13px}
+  .seg button{min-height:36px}
+  .chips{margin:8px -14px 0;padding:2px 14px}
+  .chips button{min-height:38px;padding:0 11px}
+  .main-btn{min-height:44px;margin-top:10px;font-size:15px}
+  body.playing .main-btn{position:sticky;bottom:0}
+  .sub-btn{min-height:42px;margin-top:6px}
+  .text-btn{padding:8px 0;min-height:40px}
+  .choices{gap:6px;margin-top:8px}.choices button{min-height:42px;padding:4px 6px;border-radius:8px}
+  .stem{margin-top:6px;padding:7px 10px}
+  .fig{max-width:300px;margin-top:6px}
+  .fig-t{margin-top:4px}.fig-t th,.fig-t td{padding:3px}
+
+  .rows{margin-top:6px}.rows .part{padding-top:12px}
+  .back{float:right;padding:0;min-height:36px;font-size:13px}
+  .tasks{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;margin-top:8px}
+  .tasks button{min-height:46px;padding:4px;border-radius:8px;text-align:center;font-size:13px;line-height:1.25}
+  .stick{top:-8px;padding:8px 0 6px}
+  .it{padding:8px 0}
+  .it.on{margin-inline:-14px;padding-inline:14px}
+  .it h2,.it-h{font-size:16px}
+  .it-h i,.rank>li>i{min-width:20px;height:20px;font-size:12px;line-height:20px}
+  .facts{margin-top:4px}.facts div{padding:2px 0}
+  .rank li{min-height:36px}
+}
 
 @media (min-width:900px){
   body.lesson .panel,body.playing .panel{height:auto;max-height:none}
