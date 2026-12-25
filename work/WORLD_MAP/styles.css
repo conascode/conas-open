@@ -71,6 +71,10 @@ body.playing .panel{padding-bottom:calc(14px + env(safe-area-inset-bottom))}
 .play-top .bar{flex:1;height:8px;border-radius:4px;background:var(--line);overflow:hidden}
 .play-top .bar i{display:block;height:100%;background:var(--sun);transition:width .25s}
 .play-top button{width:44px;height:42px;border:0;background:none;font-size:20px}
+.play-top .score{flex:1;font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}
+.play-top .end{width:auto;padding:0 14px;font-size:15px;font-weight:500;border-left:1px solid var(--line)}
+.due{float:right;min-height:40px;margin:-8px 0 0;padding:0 12px;border:1px solid var(--ink);border-radius:8px;background:#FCEBB6;font-size:14px;font-weight:500}.due~h2{line-height:32px}.due~.chips{clear:both}
+.pair{display:flex;gap:8px}.pair .seg{flex:1;margin-top:0}.field h2 .muted{font-weight:400}
 .choices{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 .choices button{min-height:54px;padding:6px 8px;border:1px solid var(--ink);border-radius:10px;background:#fff;font-weight:500;line-height:1.25}
 .choices button:disabled{cursor:default;color:var(--soft);border-color:var(--line)}
@@ -135,7 +139,7 @@ body.playing .panel{max-height:62dvh}
   .zoom{right:8px;bottom:8px}.zoom button{width:40px;height:40px;font-size:20px}
   .map-top{padding:calc(8px + env(safe-area-inset-top)) 8px 0}
   .search input{height:42px}
-  .play-top{height:38px}.play-top button{height:36px;font-size:17px}
+  .play-top{height:38px}.play-top button{height:36px;font-size:17px}.play-top .end{font-size:14px}.play-top .score{font-size:13px}
   .tabs button{height:46px;font-size:14px}
 
   .panel{max-height:44dvh;padding:10px 14px;font-size:14px;line-height:1.5}
@@ -153,7 +157,7 @@ body.playing .panel{max-height:62dvh}
   .chips{margin:8px -14px 0;padding:2px 14px}
   .chips button{min-height:38px;padding:0 11px}
   .main-btn{min-height:44px;margin-top:10px;font-size:15px}
-  body.playing .main-btn{position:sticky;bottom:0}
+  body.playing .main-btn,.main-btn.go{position:sticky;bottom:0;box-shadow:0 10px 0 var(--paper),0 -5px 0 var(--paper)}
   .sub-btn{min-height:42px;margin-top:6px}
   .text-btn{padding:8px 0;min-height:40px}
   .choices{gap:6px;margin-top:8px}.choices button{min-height:42px;padding:4px 6px;border-radius:8px}

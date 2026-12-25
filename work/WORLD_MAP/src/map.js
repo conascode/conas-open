@@ -405,16 +405,17 @@ var WorldMap = function(canvas, onTap){
     set:function(o){ Object.assign(s, {marks:{}, tags:[], cap:null, climate:null, place:null, badges:[], lands:null, bands:false, west:null}, o); bv = null; draw(); },
     pickCountry:pickCountry, pickLand:pickLand, pickClimate:pickClimate,
     zoom:function(f){ stop(); go({k:v.k*f, x:w/2-(w/2-v.x)*f, y:h/2-(h/2-v.y)*f}); },
+    marked:function(){ return Object.keys(s.marks); },
     pins:function(){ return s.badges.filter(function(b){ return b.at; }).map(function(b){ var q = proj(b.at); return [b.text, sx(q), sy(q)]; }); },
     invert:function(x, y){ return proj.invert([(x - v.x) / v.k, (y - v.y) / v.k]); },
-    /* 지역 이름 또는 {box:[[서,남],[동,북]]} */
+    /* 지역 이름, 지역 이름 배열, 또는 {box:[[서,남],[동,북]]} */
     fitRegion:function(id){
-      var r = id && id.box ? id : REGIONS.find(function(x){ return x.id === id; });
-      if (polar || !r || !r.box){ fit([[0, 0], [W, polar ? H : H * .86]], 0); return; }
-      var a = r.box[0], b = r.box[1], x = [], y = [];
-      for (var i = 0; i <= 4; i++) for (var j = 0; j <= 4; j++){
+      var rs = id && id.box ? [id] : REGIONS.filter(function(x){ return x.box && [].concat(id).indexOf(x.id) >= 0; });
+      if (polar || !rs.length){ fit([[0, 0], [W, polar ? H : H * .86]], 0); return; }
+      var x = [], y = [];
+      rs.forEach(function(r){ var a = r.box[0], b = r.box[1]; for (var i = 0; i <= 4; i++) for (var j = 0; j <= 4; j++){
         var p = proj([a[0]+(b[0]-a[0])*i/4 - (b[0] === 180 && i === 4 ? 1 : 0), a[1]+(b[1]-a[1])*j/4]); x.push(p[0]); y.push(p[1]);
-      }
+      } });
       fit([[Math.min.apply(0,x), Math.min.apply(0,y)], [Math.max.apply(0,x), Math.max.apply(0,y)]], 8);
     },
     /* 처음 화면: 휴대폰에서는 아시아를 가운데 두고 조금 크게 */

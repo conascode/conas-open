@@ -3,8 +3,8 @@ const { chromium, devices } = require('playwright'), assert = require('node:asse
 const url = 'file://' + path.join(__dirname, '../../index.html'), out = process.argv[2];
 (async () => {
   const b = await chromium.launch(), errs = [];
-  // 서로 독립된 세 흐름을 동시에 돌린다
-  await Promise.all([main(b, errs), modes(b, errs), desktop(b, errs)]);
+  // 서로 독립된 네 흐름을 동시에 돌린다
+  await Promise.all([main(b, errs), modes(b, errs), endless(b, errs), desktop(b, errs)]);
   assert.deepEqual(errs, []); console.log('통과'); await b.close();
 })().catch(e => { console.error(e); process.exit(1); });
 
@@ -76,6 +76,35 @@ async function modes(b, errs) {
   await act('zone', 'C'); await tapOn('EGY'); assert.match(await p.locator('.info').innerText(), /사막 기후\s+이집트/); await shot('32-egypt');
   await p.fill('#q', '키토 ('); await act('go', 'quito'); assert.match(await p.locator('.info').innerText(), /고산 기후/); await shot('33-quito');
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+}
+// 지역 여러 곳 고르기와 무제한
+async function endless(b, errs) {
+  const { p, shot, act, tapOn, ask } = await open(b, errs), on = () => p.locator('[data-act=region][aria-pressed=true]').allTextContents();
+  // 지역을 하나만 저장하던 예전 설정을 이어받는다
+  await p.evaluate(() => localStorage.setItem('conas-worldmap-pref', JSON.stringify({ region: 'eur', mode: 'name' }))); await p.reload();
+  await p.locator('[data-tab=quiz]').tap(); assert.deepEqual(await on(), ['유럽']);
+  await act('region', 'afr'); await act('region', 'sam'); assert.deepEqual(await on(), ['유럽', '아프리카', '남아메리카']);
+  await act('region', 'sam'); assert.deepEqual(await on(), ['유럽', '아프리카']); await act('len', 'inf'); await shot('40-setup');
+  for (const id of ['GBR', 'ZAF', 'EGY']) { await p.waitForTimeout(400); const [x, y] = await p.evaluate(i => __map.at(i), id), r = await p.locator('#map').boundingBox(); assert.ok(x > 0 && y > 0 && x < r.width && y < r.height, id + ' 화면 밖'); }
+  await act('start'); await act('quit'); assert.equal(await p.locator('[data-act=start]').count(), 1);   // 하나도 안 풀면 고르는 화면으로
+  await act('start'); let wrongId;
+  for (let i = 0; i < 14; i++) {
+    const right = await p.evaluate(() => { const o = [...document.querySelectorAll('.choices button')].map(b => b.textContent); return o; });
+    const id = await p.evaluate(o => { for (const n of o) { const c = Object.values(Study.countries).find(c => c.name === n); if (__map.marked().includes(c.id)) return c.id; } }, right);
+    const c = await p.evaluate(i => ({ name: Study.countries[i].name, region: Study.countries[i].region }), id); assert.ok(['eur', 'afr'].includes(c.region), c.name);
+    if (i === 0) wrongId = id; if (i === 5) assert.equal(id, wrongId, '틀린 문제가 다섯 문제 뒤에 나온다');
+    await p.locator('.choices button').nth(right.findIndex(n => (n === c.name) === (i > 0))).tap();
+    assert.equal(await p.locator('.verdict').innerText(), i ? '맞았습니다' : '틀렸습니다'); assert.equal(await p.locator('.main-btn').innerText(), '다음 문제');
+    await act('next');
+  }
+  assert.match(await p.locator('.play-top').innerText(), /15번째\s*맞힘 12 · 틀림 1/); await shot('41-endless');
+  await act('quit'); assert.match(await p.locator('.info h1').innerText(), /13문제 중 12개/); assert.equal(await p.locator('.rows li').count(), 1); await shot('42-result');
+  await act('retry'); assert.equal(await p.locator('.play-top .bar').count(), 1); await act('quit');
+  await act('mode', 'find'); await act('start'); await shot('43-find');
+  const id = await p.evaluate(t => Object.values(Study.countries).find(c => c.name === t).id, await ask()); await tapOn(id); await act('answer'); assert.equal(await p.locator('.verdict').innerText(), '맞았습니다');
+  await act('quit'); assert.match(await p.locator('.info h1').innerText(), /1문제 중 1개/);
+  await act('setup'); await act('mode', 'climate'); await shot('44-climate');
+  await act('mode', 'find'); await act('region', 'all'); assert.deepEqual(await on(), ['전 세계']);
 }
 async function desktop(b, errs) {
   const d = await (await b.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
