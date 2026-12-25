@@ -16,7 +16,20 @@
   var map = WorldMap($('#map'), tap);
   window.__map = map;
   var built = pref.center; map.build(built);
-  function project(c){ if (built !== c){ built = c; map.build(c); } }
+  function project(c){ if (JSON.stringify(built) !== JSON.stringify(c)){ built = c; map.build(c); } }
+  /* 지역은 그 지역을 가운데 둔 지도로, 전 세계나 멀리 떨어진 여러 지역은 세계지도로 보여 준다 */
+  function centerOf(r){ return map.centerOf(r) || pref.center; }
+  function view(r){ project(centerOf(r)); map.fitRegion(r); }
+  function regionAt(at){
+    return REGIONS.filter(function(r){ return r.box; }).map(function(r){ return {id:r.id, d:d3.geoDistance(map.centerOf(r.id).at, at)}; }).sort(function(a, b){ return a.d - b.d; })[0].id;
+  }
+  /* 한 곳을 가까이 볼 때 쓸 지도. 큰 바다는 세계지도에서 본다 */
+  function centerFor(id){
+    if (C[id]) return centerOf(C[id].region);
+    var l = L[id] && L[id].land; if (l && l.rx > 12) return pref.center;
+    return centerOf(regionAt(l ? l.p[Math.floor(l.p.length / 2)] : P[id].at));
+  }
+  function look(id){ project(centerFor(id)); map.focus(id); }
 
   function regionName(id){ var r = REGIONS.find(function(x){ return x.id === id; }); return r ? r.name : ''; }
   function chips(list, act, cur){
@@ -146,8 +159,7 @@
     top_.innerHTML = quiz.endless ? '<div class="play-top"><b>' + (quiz.i + 1) + '번째</b><span class="score">맞힘 ' + quiz.ok + ' · 틀림 ' + (quiz.n - quiz.ok) + '</span><button class="end" data-act="quit">끝내기</button></div>'
       : '<div class="play-top"><div class="bar"><i style="width:' + quiz.i / quiz.list.length * 100 + '%"></i></div><span class="small">' + (quiz.i + 1) + '/' + quiz.list.length + '</span><button data-act="quit" aria-label="퀴즈 그만두기">✕</button></div>';
     showAsk();
-    if (m.of === 'book'){ quiz.view = questionView(it); project(centerFor(quiz.view, it.lesson)); map.set(quiz.view); map.fitRegion(quiz.view.fit); return; }
-    project(quiz.les ? centerFor({}, quiz.les) : pref.center);
+    if (m.of === 'book'){ quiz.view = questionView(it); project(quiz.view.polar ? 'polar' : quiz.view.center || centerOf(quiz.view.fit)); map.set(quiz.view); map.fitRegion(quiz.view.fit); return; }
     var marks = {}, tags = [];
     if (m.type === 'choice'){
       if (m.of !== 'place') marks[q.id] = SUN;
@@ -157,11 +169,11 @@
       kinds: m.of === 'land' && m.type === 'map' ? [it.kind] : [],
       snap: m.of === 'country' && m.type === 'map' ? new Set(Study.pool(q.mode, {region:'all', level:it.core ? pref.level : 'all'}).map(function(x){ return x.id; }).concat(q.id)) : null};
     map.set(Object.assign({}, quiz.view, {marks:marks, tags:tags, place:m.of === 'place' ? {id:q.id, text:it.name.replace(/ \(.*/, '')} : null}));
-    if (m.type === 'choice') map.focus(q.id);
+    if (m.type === 'choice') look(q.id);
     else {
       // 지역을 골라 풀 때는 그 지역을, 아니면 전 세계를 보여 준다. 같은 화면이면 확대 상태를 유지한다.
       var r = quiz.fit || quizRegion();
-      if (fresh || quiz.moved || r === 'all'){ if (r === 'all') map.home(); else map.fitRegion(r); }
+      if (fresh || quiz.moved || r === 'all'){ if (r === 'all'){ project(pref.center); map.home(); } else view(r); }
       quiz.moved = false;
     }
   }
@@ -209,7 +221,7 @@
       '<button class="main-btn" data-act="next">' + (quiz.i + 1 < quiz.list.length ? '다음 문제' : '결과 보기') + '</button>');
     map.set(Object.assign({}, quiz.view, {marks:marks, tags:tags, cap:q.mode === 'capital' ? q.id : null,
       climate:m.of === 'place' ? climFill([it.climate]) : null, place:m.of === 'place' ? {id:q.id, text:it.name.replace(/ \(.*/, '')} : null}));
-    if (m.type === 'map' && !ok){ quiz.moved = true; map.focus(q.id); }
+    if (m.type === 'map' && !ok){ quiz.moved = true; if (built.at) map.focus(q.id); else look(q.id); }
     panel.querySelector('.main-btn').focus({preventScroll:true});
   }
   function judgeBook(it, ok, given){
@@ -242,7 +254,7 @@
     var marks = {}; z.wrong.forEach(function(q){ marks[q.id] = BAD; });
     z.list.forEach(function(q){ if (!marks[q.id]) marks[q.id] = GOOD; });
     map.set({fill:function(){ return '#FFFFFF'; }, labels:false, kinds:[], landLabels:false, snap:null, marks:marks});
-    map.fitRegion(z.review || M[z.list[0].mode].of !== 'country' ? 'all' : regs());
+    view(z.review || M[z.list[0].mode].of !== 'country' ? 'all' : regs());
   }
 
   /* ───── 단원 ───── */
@@ -282,11 +294,10 @@
     if (t && !CONTINENTS[t]){ v.marks[t] = o.color || SUN; if (o.name) v.tags = [{id:t, text:(no ? no + ' ' : '') + Book.nameOf(t), color:o.color || INK}]; }
     return v;
   }
-  /* 유럽·아프리카·중동은 태평양 중심 지도의 끝에 걸리므로 대서양 중심으로 보여 준다 */
-  function centerFor(v, id){ return v.polar ? 'polar' : {europe:1, africa:1, mideast:1}[id] ? 11 : pref.center; }
   var PINS = {
     latpins:{bands:true, pins:[[[104,52],'A'],[[174.8,-41.3],'B'],[[166.7,-77.8],'C']]},
-    eurasia:{box:[[-12,22],[142,62]], pins:[[[-.1,51.5],'A'],[[23.7,38],'B'],[[126.7,37.5],'C']]},
+    // 위도가 비슷한 곳을 비교하는 문제라 위선이 곧은 세계지도를 쓴다
+    eurasia:{center:65, box:[[-12,22],[142,62]], pins:[[[-.1,51.5],'A'],[[23.7,38],'B'],[[126.7,37.5],'C']]},
     heritage:{pins:[[[-72,-13.5],'A'],[[100.5,14.5],'B']]},
     lang:{box:[[-12,35],[17,60]], marks:['GBR','FRA','PRT','ESP'], pins:[[[-1.5,52.6],'A'],[[2.5,46.8],'B'],[[-8,39.6],'C'],[[-3.7,40],'D']]},
     polarpins:{polar:true, pins:[[[-42,72],'A'],[[-153,65],'B']]}
@@ -299,7 +310,7 @@
       return lessonView(l, {hide:true, target:q.hide ? null : q.target, name:q.part === 'fact', rank:q.rank});
     }
     var s = typeof q.view === 'string' ? PINS[q.view] : q.view || {}, v = {labels:false, kinds:[], landLabels:false, snap:null, marks:{}, tags:[], badges:[],
-      fit:s.box ? {box:s.box} : 'all', bands:!!s.bands, polar:!!s.polar, fill:function(id){ return s.fill && C[id] && s.fill[C[id].culture] || '#FFFDF5'; }};
+      fit:s.box ? {box:s.box} : 'all', bands:!!s.bands, polar:!!s.polar, center:s.center, fill:function(id){ return s.fill && C[id] && s.fill[C[id].culture] || '#FFFDF5'; }};
     v.badges = (s.pins || []).map(function(p){ return Array.isArray(p) ? {at:p[0], text:p[1]} : p; });
     (s.marks || []).forEach(function(id){ v.marks[id] = '#F7D980'; });
     if (answered) q.mark.forEach(function(id){ v.marks[id] = GOOD; v.tags.push({id:id, text:C[id].name, color:GOOD}); });
@@ -355,7 +366,7 @@
         '<b' + (veil ? ' class="hid"' : '') + '>' + Book.nameOf(it[0]) + '</b></button>' + dl(it[2]) + '</section>'; }).join('') +
       (rk ? chips(l.ranks, 'rank', rank) + '<ol class="rank">' + rk.rows.map(function(r, i){ return '<li><i>' + (i + 1) + '</i><b>' + (veil ? '<button class="cz" data-act="peek" aria-label="빈칸 열기"><span>' + Book.nameOf(r[0]) + '</span></button>' : Book.nameOf(r[0])) + '</b><span class="bar"><i style="width:' + Math.max(1, r[1] / rk.rows[0][1] * 100) + '%"></i></span><em>' + r[1] + '조</em></li>'; }).join('') + '</ol>' : '') +
       l.blocks.map(function(x){ return '<section class="it"><h2>' + x.h + '</h2><ul class="lines">' + x.lines.map(function(t){ return '<li>' + cz(t) + '</li>'; }).join('') + '</ul></section>'; }).join(''));
-    var v = lessonView(l, {hide:veil && l.view !== 'gdp'}); project(centerFor(v, les)); map.set(v); if (!keepMap) map.fitRegion(v.fit);
+    var v = lessonView(l, {hide:veil && l.view !== 'gdp'}); project(v.polar ? 'polar' : centerOf(v.fit)); map.set(v); if (!keepMap) map.fitRegion(v.fit);
   }
   function stickH(){ return panel.querySelector('.stick').offsetHeight; }
   function pickItem(id, scroll){
@@ -399,17 +410,17 @@
     top_.innerHTML = '';
     if (t === 'explore'){ searchBox(); explore(); if (!stay) map.home(); }
     else if (t === 'lesson'){ if (stay && les) lessonPage(); else lessonHome(); }
-    else if (t === 'quiz'){ setup(); map.fitRegion(quizRegion()); }
+    else if (t === 'quiz'){ setup(); view(quizRegion()); }
     else { record(); map.fitRegion('all'); }
   }
   function show(id){
     if (P[id]){
       var p = P[id]; pref.layer = 'climate'; sel = cult = null; clim = p.climate; zone = zoneOf(clim); spot = {at:p.at, text:p.name, tip:p.tip};
-      open('explore', true); map.focus(id); return;
+      open('explore', true); look(id); return;
     }
     sel = id; cult = null;
     if (L[id]){ pref.layer = 'land'; pref.kind = L[id].kind; } else if (pref.layer === 'land' || pref.layer === 'climate') pref.layer = 'country';
-    open('explore', true); map.focus(id);
+    open('explore', true); look(id);
   }
   function tap(x, y){
     if (document.activeElement && document.activeElement.id === 'q') document.activeElement.blur();
@@ -433,22 +444,22 @@
   }
 
   var act = {
-    zone:function(x){ zone = zone === x ? null : x; spot = null; clim = zone && G[zone].of.length === 1 ? G[zone].of[0] : null; explore(); if (zone) map.fitRegion('all'); },
+    zone:function(x){ zone = zone === x ? null : x; spot = null; clim = zone && G[zone].of.length === 1 ? G[zone].of[0] : null; explore(); if (zone) view('all'); },
     clim:function(x){ clim = clim === x ? null : x; spot = null; explore(); },
     layer:function(x){ pref.layer = x; sel = cult = zone = clim = spot = null; keep(); explore(); },
     kind:function(x){ pref.kind = x; sel = null; keep(); explore(); },
-    cult:function(x){ cult = cult === x ? null : x; sel = null; explore(); if (cult) map.fitRegion('all'); },
-    jump:function(x){ sel = null; explore(); map.fitRegion(x); },
+    cult:function(x){ cult = cult === x ? null : x; sel = null; explore(); if (cult) view('all'); },
+    jump:function(x){ sel = null; explore(); view(x); },
     center:function(){ pref.center = pref.center === 150 ? 11 : 150; keep(); project(pref.center); explore(); map.fitRegion('all'); },
     go:show,
-    mode:function(x){ pref.mode = x; keep(); setup(); map.fitRegion(quizRegion()); },
+    mode:function(x){ pref.mode = x; keep(); setup(); view(quizRegion()); },
     qzone:function(x){ pref.zone = x; keep(); setup(); },
     // 누를 때마다 켜고 끈다. 모두 끄거나 모두 켜면 전 세계와 같다
     region:function(x){
       var a = pref.regions, i = a.indexOf(x);
       pref.regions = x === 'all' ? [] : i < 0 ? a.concat(x) : a.filter(function(r){ return r !== x; });
       if (pref.regions.length === REGIONS.length - 1) pref.regions = [];
-      keep(); setup(); map.fitRegion(regs());
+      keep(); setup(); view(regs());
     },
     len:function(x){ pref.len = x; keep(); setup(); },
     level:function(x){ pref.level = x; keep(); setup(); },
@@ -494,7 +505,7 @@
   $('#zfit').onclick = function(){
     if (quiz && (quiz.fit || quiz.view && quiz.view.fit)) map.fitRegion(quiz.fit || quiz.view.fit);
     else if (tab === 'lesson' && les && !quiz) map.fitRegion(lessonView(Book.lesson(les)).fit);
-    else if (quiz || tab === 'quiz') map.fitRegion(quizRegion()); else map.fitRegion('all');
+    else if (quiz || tab === 'quiz') view(quizRegion()); else view('all');
   };
   open('explore');
 })();

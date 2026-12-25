@@ -6,7 +6,7 @@ var WorldMap = function(canvas, onTap){
   var s = {fill:null, labels:true, kinds:[], landLabels:true, marks:{}, tags:[], snap:null, cap:null, climate:null, place:null, badges:[], lands:null, bands:false, west:null};
   var feats = topojson.feature(GEO_TOPO, GEO_TOPO.objects.c).features;
   var climF = Object.keys(CLIMATE_TOPO.objects).map(function(k){ return {id:k, f:topojson.feature(CLIMATE_TOPO, CLIMATE_TOPO.objects[k])}; });
-  var climP = null, landP = null, placeAt = {}, polar = false, sphereP, gratP, uralP, mid = 0;
+  var climP = null, landP = null, placeAt = {}, polar = false, local = false, snapTo = false, sphereP, gratP, uralP, mid = 0;
   var calm = matchMedia('(prefers-reduced-motion:reduce)');
 
   // 이웃한 나라끼리 다른 색
@@ -34,16 +34,37 @@ var WorldMap = function(canvas, onTap){
     }
     return at;
   }
+  /* center: 가운데 경도(세계지도), 'polar', 또는 {at:[경도,위도]}(지역 지도).
+     세계지도의 가장자리에서는 모양이 기울고 눌리므로, 지역은 그곳을 가운데 둔 정적 도법으로 따로 그린다 */
+  /* 한 번 만든 지도는 다시 쓴다 (문제마다 지역이 바뀌어도 느려지지 않게) */
+  var made = {}, cur = null;
   function build(center){
+    var key = JSON.stringify(center); cur = made[key];
+    if (cur){
+      W = cur.W; H = cur.H; proj = cur.proj; polar = cur.polar; local = cur.local; shapes = cur.shapes; byId = cur.byId; landShapes = cur.landShapes;
+      placeAt = cur.placeAt; lines = cur.lines; mid = cur.mid; sphereP = cur.sphereP; gratP = cur.gratP; uralP = cur.uralP; climP = cur.climP; landP = cur.landP;
+      return;
+    }
+    byId = {}; landShapes = {};
+    make(center);
+    cur = made[key] = {W:W, H:H, proj:proj, polar:polar, local:local, shapes:shapes, byId:byId, landShapes:landShapes,
+      placeAt:placeAt, lines:lines, mid:mid, sphereP:sphereP, gratP:gratP, uralP:uralP, climP:null, landP:null};
+  }
+  function make(center){
+    local = !!center.at; W = local ? 634 : 1000;
     // 'polar'는 북극을 가운데 둔 정거방위도법. 0도 경선이 오른쪽에 오고, 동경은 시계 반대 방향
     polar = center === 'polar';
     if (polar){
       proj = d3.geoAzimuthalEquidistant().rotate([90, -90]).clipAngle(125).fitExtent([[20, 20], [W-20, W-20]], {type:'Sphere'}).precision(.3);
       center = 0;
+    } else if (local){
+      // 축척을 세계지도의 가운데와 같게 두어 확대 기준을 함께 쓴다
+      proj = d3.geoAzimuthalEqualArea().rotate([-center.at[0], -center.at[1]]).clipAngle(120).scale(183).translate([W/2, W/2]).precision(.3);
+      center = center.at[0];
     } else proj = d3.geoNaturalEarth1().rotate([-center, 0]).fitWidth(W, {type:'Sphere'}).precision(.3);
     var path = d3.geoPath(proj);
-    H = polar ? W : path.bounds({type:'Sphere'})[1][1];
-    sphereP = new Path2D(path({type:'Sphere'})); gratP = new Path2D(path(d3.geoGraticule().step([30, 20]).extent([[-180, -90], [180, 90.1]])()));
+    H = polar || local ? W : path.bounds({type:'Sphere'})[1][1];
+    if (polar) sphereP = new Path2D(path({type:'Sphere'})), gratP = new Path2D(path(d3.geoGraticule().step([30, 20]).extent([[-180, -90], [180, 90.1]])()));
     // 러시아를 우랄산맥에서 나눠 칠하기 위한 서쪽 영역
     uralP = new Path2D(path({type:'Polygon', coordinates:[[[19,40],[19,82],[68,82],[66,68],[60,64],[59,56],[60,50],[50,46],[48,40],[19,40]]]}) || '');
     shapes = feats.map(function(f, i){
@@ -53,7 +74,7 @@ var WorldMap = function(canvas, onTap){
         .filter(function(p){ return isFinite(p.b[0][0]); }).sort(function(a, b){ return b.a - a.a; });
       if (!parts.length){ var no = {id:f.id, i:i, p:new Path2D(), c:[-9999,-9999], b:[[-9999,-9999],[-9999,-9999]], all:[[-9999,-9999],[-9999,-9999]], parts:[], size:0}; byId[f.id] = no; return no; }
       var m = parts[0], ring = m.g.map(proj);
-      if (m.b[1][0] - m.b[0][0] > W * .6 && f.id !== 'ATA' && !polar){
+      if (m.b[1][0] - m.b[0][0] > W * .6 && f.id !== 'ATA' && !polar && !local){
         // 지도 가장자리에서 둘로 잘린 땅(그린란드)은 더 큰 쪽만 기준으로 삼는다
         var pts = ring, R = pts.filter(function(p){ return p[0] > W/2; }), Lf = pts.filter(function(p){ return p[0] <= W/2; });
         var side = R.length > Lf.length ? R : Lf, xs = side.map(function(p){ return p[0]; }), ys = side.map(function(p){ return p[1]; });
@@ -81,7 +102,10 @@ var WorldMap = function(canvas, onTap){
     });
     mid = center;
     lines = polar ? [] : [[0,'적도'],[23.44,'북회귀선'],[-23.44,'남회귀선']].map(function(q){
-      return {y:proj([center, q[0]])[1], a:proj([center - 179.9, q[0]])[0], b:proj([center + 179.9, q[0]])[0], n:q[1]};
+      var p = [];
+      if (!local) p = [proj([center - 179.9, q[0]]), proj([center + 179.9, q[0]])];
+      else for (var d = -100; d <= 100; d += 4) p.push(proj([center + d, q[0]]));
+      return {p:p, n:q[1]};
     });
   }
 
@@ -91,6 +115,7 @@ var WorldMap = function(canvas, onTap){
     var path = d3.geoPath(proj);
     climP = climF.map(function(c){ return {id:c.id, p:new Path2D(path(c.f) || '')}; });
     landP = new Path2D(); shapes.forEach(function(o){ landP.addPath(o.p); });
+    cur.climP = climP; cur.landP = landP;
   }
   function resize(){
     var r = canvas.getBoundingClientRect(), nd = Math.min(devicePixelRatio || 1, 2);
@@ -197,7 +222,7 @@ var WorldMap = function(canvas, onTap){
     ctx.setLineDash([5, 5]); ctx.lineWidth = 1; ctx.strokeStyle = 'rgba(29,47,79,.4)';
     lines.forEach(function(l, i){
       if (!i) ctx.setLineDash([]); else ctx.setLineDash([5, 5]);
-      ctx.beginPath(); ctx.moveTo(l.a*v.k+v.x, l.y*v.k+v.y); ctx.lineTo(l.b*v.k+v.x, l.y*v.k+v.y); ctx.stroke();
+      ctx.beginPath(); l.p.forEach(function(p){ ctx.lineTo(sx(p), sy(p)); }); ctx.stroke();
     });
     ctx.setLineDash([]);
 
@@ -285,7 +310,12 @@ var WorldMap = function(canvas, onTap){
       if (v.k > 6) text('독도', sx(dk), sy(dk) + 12, {});
       if (v.k > 3){ var es = proj([134.6, 39.8]); text('동해', sx(es), sy(es), {col:'#24527A', halo:'#BFDDE8', bold:true}); }
     }
-    lines.forEach(function(l){ text(l.n, Math.max(l.a*v.k+v.x, 0) + 34, l.y*v.k+v.y - 9, {fs:11, col:'#53627C', halo:'#BFDDE8'}); });
+    lines.forEach(function(l){
+      // 이름은 선이 화면에 들어오는 왼쪽 끝에 적는다
+      var x = Math.max(sx(l.p[0]), 0) + 34, i = 1; while (i < l.p.length - 1 && sx(l.p[i]) < x) i++;
+      var a = l.p[i-1], b = l.p[i], y = sy(a) + (sy(b) - sy(a)) * (x - sx(a)) / (sx(b) - sx(a));
+      text(l.n, x, y - 9, {fs:11, col:'#53627C', halo:'#BFDDE8'});
+    });
   }
 
   function pickCountry(x, y){
@@ -341,7 +371,8 @@ var WorldMap = function(canvas, onTap){
   function go(t){
     stop(); var a = {k:v.k, x:v.x, y:v.y}, old = {k:v.k, x:v.x, y:v.y};
     v.k = t.k; v.x = t.x; v.y = t.y; clamp(); t = {k:v.k, x:v.x, y:v.y};
-    if (calm.matches || document.hidden){ draw(); return; }
+    // 도법이 바뀐 직후에는 옛 좌표에서 움직일 수 없으니 바로 옮긴다
+    if (snapTo || calm.matches || document.hidden){ snapTo = false; draw(); return; }
     v.k = old.k; v.x = old.x; v.y = old.y;
     // 화면 가운데가 가리키는 지점을 부드럽게 옮긴다
     var c0 = [(w/2-a.x)/a.k, (h/2-a.y)/a.k], c1 = [(w/2-t.x)/t.k, (h/2-t.y)/t.k], t0 = performance.now();
@@ -356,6 +387,13 @@ var WorldMap = function(canvas, onTap){
     resize(); var top = 56, bw = b[1][0]-b[0][0], bh = b[1][1]-b[0][1];
     var k = Math.min((w - pad*2) / bw, (h - top - pad*2) / bh, maxK || 60); k = Math.max(k, minK());
     go({k:k, x:w/2 - (b[0][0]+b[1][0])/2*k, y:(h+top)/2 - (b[0][1]+b[1][1])/2*k});
+  }
+  /* 지역 상자의 테두리와 안쪽을 고르게 찍은 점 */
+  function corners(id){
+    var rs = id && id.box ? [id] : REGIONS.filter(function(x){ return x.box && [].concat(id).indexOf(x.id) >= 0; }), out = [];
+    rs.forEach(function(r){ var a = r.box[0], b = r.box[1]; for (var i = 0; i <= 4; i++) for (var j = 0; j <= 4; j++)
+      out.push([a[0]+(b[0]-a[0])*i/4 - (b[0] === 180 && i === 4 ? 1 : 0), a[1]+(b[1]-a[1])*j/4]); });
+    return out;
   }
   function near(b, part, maxK){
     resize(); var bw = Math.max(b[1][0]-b[0][0], .5), bh = Math.max(b[1][1]-b[0][1], .5);
@@ -401,7 +439,13 @@ var WorldMap = function(canvas, onTap){
   if (document.fonts) document.fonts.ready.then(draw);
 
   return {
-    build:function(c){ build(c); bv = null; draw(); },
+    build:function(c){ build(c); bv = null; snapTo = true; stop(); draw(); },
+    /* 지역(들)을 가운데 둔 지도의 중심. 한 화면에 담기 어려울 만큼 넓으면 null */
+    centerOf:function(id){
+      var c = corners(id); if (!c.length) return null;
+      var at = d3.geoCentroid({type:'MultiPoint', coordinates:c}).map(Math.round);
+      return c.every(function(p){ return d3.geoDistance(at, p) < 80 * Math.PI / 180; }) ? {at:at} : null;
+    },
     set:function(o){ Object.assign(s, {marks:{}, tags:[], cap:null, climate:null, place:null, badges:[], lands:null, bands:false, west:null}, o); bv = null; draw(); },
     pickCountry:pickCountry, pickLand:pickLand, pickClimate:pickClimate,
     zoom:function(f){ stop(); go({k:v.k*f, x:w/2-(w/2-v.x)*f, y:h/2-(h/2-v.y)*f}); },
@@ -410,12 +454,8 @@ var WorldMap = function(canvas, onTap){
     invert:function(x, y){ return proj.invert([(x - v.x) / v.k, (y - v.y) / v.k]); },
     /* 지역 이름, 지역 이름 배열, 또는 {box:[[서,남],[동,북]]} */
     fitRegion:function(id){
-      var rs = id && id.box ? [id] : REGIONS.filter(function(x){ return x.box && [].concat(id).indexOf(x.id) >= 0; });
-      if (polar || !rs.length){ fit([[0, 0], [W, polar ? H : H * .86]], 0); return; }
-      var x = [], y = [];
-      rs.forEach(function(r){ var a = r.box[0], b = r.box[1]; for (var i = 0; i <= 4; i++) for (var j = 0; j <= 4; j++){
-        var p = proj([a[0]+(b[0]-a[0])*i/4 - (b[0] === 180 && i === 4 ? 1 : 0), a[1]+(b[1]-a[1])*j/4]); x.push(p[0]); y.push(p[1]);
-      } });
+      var c = polar ? [] : corners(id).map(proj), x = c.map(function(p){ return p[0]; }), y = c.map(function(p){ return p[1]; });
+      if (!c.length){ fit([[0, 0], [W, polar || local ? H : H * .86]], 0); return; }
       fit([[Math.min.apply(0,x), Math.min.apply(0,y)], [Math.max.apply(0,x), Math.max.apply(0,y)]], 8);
     },
     /* 처음 화면: 휴대폰에서는 아시아를 가운데 두고 조금 크게 */
