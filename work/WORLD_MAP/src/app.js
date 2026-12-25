@@ -132,8 +132,8 @@
   function quizRegion(){ return M[pref.mode].of === 'country' && !(quiz && quiz.review) ? regs() : 'all'; }
   function setup(){
     var of = M[pref.mode].of, land = of === 'land', place = of === 'place', scope = scopeNow();
-    var n = Study.pool(pref.mode, scope).length, due = Study.due().length;
-    setPanel('<div class="field" style="margin-top:0">' + (due ? '<button class="due" data-act="review">오늘 복습 ' + due + '개</button>' : '') + '<h2>무엇을 외울까요?</h2>' + chips(Object.keys(M).filter(function(k){ return k !== 'book'; }).map(function(k){ return {id:k, name:M[k].name}; }), 'mode', pref.mode) + '</div>' +
+    var n = Study.pool(pref.mode, scope).length;
+    setPanel('<div class="field" style="margin-top:0"><h2>무엇을 외울까요?</h2>' + chips(Object.keys(M).filter(function(k){ return k !== 'book'; }).map(function(k){ return {id:k, name:M[k].name}; }), 'mode', pref.mode) + '</div>' +
       (land ? '<div class="field"><h2>종류</h2>' + chips([{id:'all',name:'전체'}].concat(kindList), 'qkind', pref.qkind) + '</div>'
         : place ? '<div class="field"><h2>기후</h2>' + chips([{id:'all',name:'전체'}].concat(zones), 'qzone', pref.zone) + '</div>'
         : '<div class="field"><h2>지역 <span class="muted">' + (pref.regions.length ? pref.regions.length + '곳 선택' : '여러 곳을 고를 수 있습니다') + '</span></h2>' + chips(REGIONS, 'region', regs()) + '</div>') +
@@ -267,7 +267,7 @@
   /* 단원 지도. o: {hide:이름 숨김, target, color, name:대상 이름 보이기} */
   function lessonView(l, o){
     o = o || {};
-    var no = '', t = o.target, v = {labels:false, kinds:[], landLabels:false, snap:null, marks:{}, tags:[], badges:[], fit:l.box ? {box:l.box} : l.region || 'all'};
+    var no = '', t = o.target, v = {labels:false, kinds:[], landLabels:false, snap:null, marks:{}, tags:[], badges:[], fit:l.box ? {box:l.box} : l.region || (l.view === 'cont' || l.view === 'lat' ? 'whole' : 'all')};
     l.items.forEach(function(it, i){
       var id = it[0], b = {id:id, text:it[1], name:o.hide ? '' : Book.nameOf(id)};
       if (CONTINENTS[id]) b.at = CONTINENTS[id][1]; else if (it[3] && it[3].at) { b.at = it[3].at; b.inside = it[3].in; }
@@ -310,7 +310,7 @@
       return lessonView(l, {hide:true, target:q.hide ? null : q.target, name:q.part === 'fact', rank:q.rank});
     }
     var s = typeof q.view === 'string' ? PINS[q.view] : q.view || {}, v = {labels:false, kinds:[], landLabels:false, snap:null, marks:{}, tags:[], badges:[],
-      fit:s.box ? {box:s.box} : 'all', bands:!!s.bands, polar:!!s.polar, center:s.center, fill:function(id){ return s.fill && C[id] && s.fill[C[id].culture] || '#FFFDF5'; }};
+      fit:s.box ? {box:s.box} : s.bands ? 'whole' : 'all', bands:!!s.bands, polar:!!s.polar, center:s.center, fill:function(id){ return s.fill && C[id] && s.fill[C[id].culture] || '#FFFDF5'; }};
     v.badges = (s.pins || []).map(function(p){ return Array.isArray(p) ? {at:p[0], text:p[1]} : p; });
     (s.marks || []).forEach(function(id){ v.marks[id] = '#F7D980'; });
     if (answered) q.mark.forEach(function(id){ v.marks[id] = GOOD; v.tags.push({id:id, text:C[id].name, color:GOOD}); });

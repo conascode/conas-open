@@ -38,6 +38,10 @@ var WorldMap = function(canvas, onTap){
      세계지도의 가장자리에서는 모양이 기울고 눌리므로, 지역은 그곳을 가운데 둔 정적 도법으로 따로 그린다 */
   /* 한 번 만든 지도는 다시 쓴다 (문제마다 지역이 바뀌어도 느려지지 않게) */
   var made = {}, cur = null;
+  /* 세계지도: 경선과 위선이 모두 곧은 원통 도법. 메르카토르의 위도에 .9를 곱해 만든 밀러식 도법이라
+     어느 곳도 기울지 않고 모양이 실제와 비슷하다. 대신 고위도가 실제보다 넓게 보인다 */
+  function flat(x, y){ return [x, Math.log(Math.tan(Math.PI/4 + .45*y)) / .9]; }
+  flat.invert = function(x, y){ return [x, (Math.atan(Math.exp(.9*y)) - Math.PI/4) / .45]; };
   function build(center){
     var key = JSON.stringify(center); cur = made[key];
     if (cur){
@@ -61,7 +65,7 @@ var WorldMap = function(canvas, onTap){
       // 축척을 세계지도의 가운데와 같게 두어 확대 기준을 함께 쓴다
       proj = d3.geoAzimuthalEqualArea().rotate([-center.at[0], -center.at[1]]).clipAngle(120).scale(183).translate([W/2, W/2]).precision(.3);
       center = center.at[0];
-    } else proj = d3.geoNaturalEarth1().rotate([-center, 0]).fitWidth(W, {type:'Sphere'}).precision(.3);
+    } else proj = d3.geoProjection(flat).rotate([-center, 0]).fitWidth(W, {type:'Sphere'}).precision(.3);
     var path = d3.geoPath(proj);
     H = polar || local ? W : path.bounds({type:'Sphere'})[1][1];
     if (polar) sphereP = new Path2D(path({type:'Sphere'})), gratP = new Path2D(path(d3.geoGraticule().step([30, 20]).extent([[-180, -90], [180, 90.1]])()));
@@ -452,16 +456,19 @@ var WorldMap = function(canvas, onTap){
     marked:function(){ return Object.keys(s.marks); },
     pins:function(){ return s.badges.filter(function(b){ return b.at; }).map(function(b){ var q = proj(b.at); return [b.text, sx(q), sy(q)]; }); },
     invert:function(x, y){ return proj.invert([(x - v.x) / v.k, (y - v.y) / v.k]); },
-    /* 지역 이름, 지역 이름 배열, 또는 {box:[[서,남],[동,북]]} */
+    /* 지역 이름, 지역 이름 배열, 'all', 'whole', 또는 {box:[[서,남],[동,북]]} */
     fitRegion:function(id){
       var c = polar ? [] : corners(id).map(proj), x = c.map(function(p){ return p[0]; }), y = c.map(function(p){ return p[1]; });
-      if (!c.length){ fit([[0, 0], [W, polar || local ? H : H * .86]], 0); return; }
+      if (!c.length){
+        // 'all'은 사람이 사는 곳까지, 'whole'은 남극까지
+        fit(polar || local ? [[0, 0], [W, H]] : [[0, proj([mid, 83])[1]], [W, proj([mid, id === 'whole' ? -82 : -57])[1]]], 0); return;
+      }
       fit([[Math.min.apply(0,x), Math.min.apply(0,y)], [Math.max.apply(0,x), Math.max.apply(0,y)]], 8);
     },
     /* 처음 화면: 휴대폰에서는 아시아를 가운데 두고 조금 크게 */
     home:function(){
       resize(); if (w >= 700) return this.fitRegion('all');
-      var c = proj([98, 22]), k = Math.min(h / (H * .8), w / W * 2.1);
+      var c = proj([98, 22]), k = Math.min(h / (H * .75), w / W * 2.1);
       go({k:k, x:w/2 - c[0]*k, y:h/2 - c[1]*k});
     },
     /* 주변 나라가 함께 보일 만큼만 다가간다 */
