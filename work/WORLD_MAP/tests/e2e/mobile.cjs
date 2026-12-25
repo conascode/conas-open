@@ -104,7 +104,20 @@ async function endless(b, errs) {
   const id = await p.evaluate(t => Object.values(Study.countries).find(c => c.name === t).id, await ask()); await tapOn(id); await act('answer'); assert.equal(await p.locator('.verdict').innerText(), '맞았습니다');
   await act('quit'); assert.match(await p.locator('.info h1').innerText(), /1문제 중 1개/);
   await act('setup'); await act('mode', 'climate'); await shot('44-climate');
-  await act('mode', 'find'); await act('region', 'all'); assert.deepEqual(await on(), ['전 세계']);
+  await act('mode', 'find');
+  // 지역 지도는 그 지역을 가운데 두어, 화면의 거리와 방향이 실제와 비슷해야 한다
+  for (const r of ['eas', 'sea', 'wca', 'eur', 'afr', 'nam', 'sam', 'oce']) {
+    await act('region', 'all'); await act('region', r); await p.waitForTimeout(80);
+    const bad = await p.evaluate(r => {
+      const box = REGIONS.find(x => x.id === r).box, c = [(box[0][0] + box[1][0]) / 2, (box[0][1] + box[1][1]) / 2], m = document.querySelector('#map');
+      const [w, h] = [m.clientWidth, m.clientHeight], g = (x, y) => __map.invert(x, y), d = (a, b) => d3.geoDistance(a, b);
+      // 화면 가운데와 네 방향에서 같은 길이가 실제로도 비슷한 거리인지
+      const out = []; for (const [x, y] of [[.5, .5], [.25, .5], [.75, .5], [.5, .3], [.5, .75]].map(q => [q[0] * w, q[1] * h])) out.push(d(g(x - 15, y), g(x + 15, y)) / d(g(x, y - 15), g(x, y + 15)));
+      return out.filter(q => q < .75 || q > 1.33);
+    }, r);
+    assert.deepEqual(bad, [], r + ' 지도가 찌그러짐');
+  }
+  await act('region', 'all'); assert.deepEqual(await on(), ['전 세계']);
 }
 async function desktop(b, errs) {
   const d = await (await b.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
