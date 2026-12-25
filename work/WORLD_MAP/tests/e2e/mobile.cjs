@@ -118,6 +118,12 @@ async function endless(b, errs) {
     assert.deepEqual(bad, [], r + ' 지도가 찌그러짐');
   }
   await act('region', 'all'); assert.deepEqual(await on(), ['전 세계']);
+  // 세계지도에서도 나라가 기울거나 눌리지 않는다
+  const tilt = await p.evaluate(() => { const m = document.querySelector('#map'), r = {};
+    for (const id of ['GBR', 'DEU', 'ITA', 'KOR', 'USA', 'BRA', 'AUS', 'ZAF']) { const [x, y] = __map.at(id), g = (a, b) => __map.invert(x + a, y + b);
+      r[id] = [d3.geoDistance(g(-3, 0), g(3, 0)) / d3.geoDistance(g(0, -3), g(0, 3)), Math.abs(g(0, -3)[0] - g(0, 3)[0])]; } return r; });
+  for (const id in tilt) assert.ok(tilt[id][0] > .8 && tilt[id][0] < 1.25 && tilt[id][1] < .01, id + ' ' + tilt[id]);
+  assert.equal(await p.locator('[data-act=review]').count(), 0);
 }
 async function desktop(b, errs) {
   const d = await (await b.newContext({ viewport: { width: 1280, height: 800 } })).newPage();

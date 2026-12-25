@@ -73,7 +73,6 @@ body.playing .panel{padding-bottom:calc(14px + env(safe-area-inset-bottom))}
 .play-top button{width:44px;height:42px;border:0;background:none;font-size:20px}
 .play-top .score{flex:1;font-size:14px;color:var(--soft);font-variant-numeric:tabular-nums}
 .play-top .end{width:auto;padding:0 14px;font-size:15px;font-weight:500;border-left:1px solid var(--line)}
-.due{float:right;min-height:40px;margin:-8px 0 0;padding:0 12px;border:1px solid var(--ink);border-radius:8px;background:#FCEBB6;font-size:14px;font-weight:500}.due~h2{line-height:32px}.due~.chips{clear:both}
 .pair{display:flex;gap:8px}.pair .seg{flex:1;margin-top:0}.field h2 .muted{font-weight:400}
 .choices{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
 .choices button{min-height:54px;padding:6px 8px;border:1px solid var(--ink);border-radius:10px;background:#fff;font-weight:500;line-height:1.25}
