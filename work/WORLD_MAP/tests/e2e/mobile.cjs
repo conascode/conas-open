@@ -129,6 +129,13 @@ async function desktop(b, errs) {
   const d = await (await b.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
   d.on('pageerror', e => errs.push(String(e)));
   await d.goto(url); await d.waitForTimeout(600); if (out) await d.screenshot({ path: `${out}/20-desktop.png` });
+  // 넓은 화면에서는 지도가 왼쪽, 내용이 오른쪽
+  for (const [width, height] of [[1280, 800], [1024, 768], [740, 360]]) {
+    await d.setViewportSize({ width, height });
+    const [m, q, n] = await d.evaluate(() => ['.map-area', '#panel', '#tabs'].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right, r.bottom]; }));
+    assert.ok(m[0] === 0 && m[1] === q[0] && q[0] === n[0] && q[1] === width && n[1] === width && m[2] === height && n[2] === height, `${width}x${height}`);
+  }
+  await d.setViewportSize({ width: 1280, height: 800 });
   await d.click('[data-act=center]'); await d.waitForTimeout(600); if (out) await d.screenshot({ path: `${out}/21-atlantic.png` });
   // 모든 나라의 대표 지점을 눌러 그 나라가 잡히는지
   const miss = await d.evaluate(() => { __map.fitRegion('all'); return new Promise(r => setTimeout(() => r(
