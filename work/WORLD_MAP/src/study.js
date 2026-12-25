@@ -74,11 +74,13 @@ var Study = (function(){
   var rec = {};
   try { rec = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { rec = {}; }
   function save(){ try { localStorage.setItem(KEY, JSON.stringify(rec)); } catch (e) {} }
+  /* 기록: b 외운 단계, d 다음 복습일, m 자주 틀린 정도(틀리면 +1, 맞히면 -1, 0~4) */
   function grade(mode, id, ok, day){
     day = day == null ? today() : day;
-    var k = mode + ':' + id, r = rec[k] || {b:0, d:day};
+    var k = mode + ':' + id, r = rec[k] || {b:0, d:day}, m = Math.max(0, Math.min(4, (r.m || 0) + (ok ? -1 : 1)));
     if (!ok) r = {b:0, d:day};
     else if (r.d <= day) { var b = Math.min(r.b + 1, 5); r = {b:b, d:day + GAP[b]}; }
+    if (m) r.m = m; else delete r.m;
     rec[k] = r; save();
     return r;
   }
@@ -94,26 +96,48 @@ var Study = (function(){
     return shuffle(pool(mode, scope)).sort(function(a, b){ return box(mode, a.id) - box(mode, b.id); })
       .slice(0, n).map(function(x){ return {mode:mode, id:x.id}; });
   }
-  /* 무제한: 남은 문제가 적으면 범위 전체를 한 바퀴 더 붙인다. 바퀴가 바뀔 때 같은 문제가 이어지지 않게 한다 */
-  function refill(list, i, mode, scope){
-    while (list.length - i < 8){
-      var more = round(mode, scope, Infinity), last = list[list.length - 1];
-      if (!more.length) break;
-      if (last && more.length > 1 && more[0].id === last.id) more.push(more.shift());
-      list.push.apply(list, more);
+  /* 무제한: 한 문제씩 뽑는다.
+     1) 틀린 문제는 5문제 뒤, 그때 맞히면 15문제 뒤에 한 번 더 확인한다(again). 확인까지 맞히면(last) 끝.
+     2) 나머지는 확률로 뽑는다. 덜 외운 단계, 자주 틀린 문제, 복습일이 된 문제, 나온 지 오래된 문제일수록 잘 뽑힌다.
+     3) 범위 크기의 2배(3단계 이상은 4배)만큼 안 나온 문제는 세 번에 한 번씩 반드시 끼워 넣어 빠지는 문제가 없게 한다. */
+  var WEIGHT = [6, 4, 2, 1, .5, .3];   // 외운 단계별
+  function endless(mode, scope, rnd){
+    var ids = pool(mode, scope).map(function(x){ return x.id; }), seen = {}, wait = {}, turn = 0, forced = 0, prev = null;
+    var gap = Math.min(6, Math.floor(ids.length / 2)); rnd = rnd || Math.random;
+    function weight(id){
+      var r = rec[mode + ':' + id] || {b:0};
+      return WEIGHT[r.b] * (1 + (r.m || 0)) * (r.b && r.d <= today() ? 2 : 1) * (id in seen ? Math.min(1, (turn - seen[id]) / 30) : 1);
     }
-    return list;
-  }
-  /* 무제한: 틀린 문제를 다섯 문제쯤 뒤에 다시 넣는다 */
-  function requeue(list, i){
-    var q = list[i], p = Math.min(i + 5, list.length);
-    while (p < list.length && (list[p].id === q.id || list[p-1].id === q.id)) p++;
-    list.splice(p, 0, {mode:q.mode, id:q.id, again:true});
+    function pick(){
+      var w = Object.keys(wait).filter(function(id){ return id !== prev; }).sort(function(a, b){ return wait[a].at - wait[b].at; });
+      if (w.length && wait[w[0]].at <= turn) return w[0];
+      var c = ids.filter(function(id){ return !wait[id] && !(turn - seen[id] <= gap); });
+      if (!c.length) return w[0] || ids[0];
+      if (turn - forced >= 3){
+        var late = c.filter(function(id){ return turn - (seen[id] || 0) > ids.length * (box(mode, id) >= 3 ? 4 : 2); });
+        if (late.length){ forced = turn; return late.sort(function(a, b){ return (seen[a] || 0) - (seen[b] || 0); })[0]; }
+      }
+      var ws = c.map(weight), t = rnd() * ws.reduce(function(a, b){ return a + b; }, 0), i = 0;
+      while (i < c.length - 1 && (t -= ws[i]) >= 0) i++;
+      return c[i];
+    }
+    return {
+      next:function(){
+        turn++; var id = pick(), q = {mode:mode, id:id};
+        if (wait[id]){ q.again = true; q.last = wait[id].last; }
+        seen[id] = turn; prev = id; return q;
+      },
+      answer:function(q, ok){
+        if (!ok) wait[q.id] = {at:turn + 5, last:false};
+        else if (q.again && !q.last) wait[q.id] = {at:turn + 15, last:true};
+        else delete wait[q.id];
+      }
+    };
   }
   function reset(){ rec = {}; save(); }
 
   return {MODES:MODES, countries:countries, lands:lands, places:places, get:get, pool:pool, shuffle:shuffle, answerOf:answerOf,
-    choices:choices, grade:grade, box:box, due:due, round:round, refill:refill, requeue:requeue, reset:reset, today:today, register:register,
+    choices:choices, grade:grade, box:box, due:due, round:round, endless:endless, reset:reset, today:today, register:register,
     /* 백지도 색칠 단계: 위치나 이름 중 더 잘 외운 쪽 */
     level:function(id){ return Math.min(3, Math.max(box('find', id), box('name', id))); }};
 })();

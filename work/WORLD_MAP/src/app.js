@@ -190,8 +190,8 @@
       quiz.n++; Study.grade(q.mode, q.id, ok);
       if (ok) quiz.ok++;
       else { if (!quiz.wrong.some(function(w){ return w.id === q.id; })) quiz.wrong.push(q); if (!quiz.endless) quiz.list.push({mode:q.mode, id:q.id, again:true}); }
-    } else if (!ok) Study.grade(q.mode, q.id, false);
-    if (quiz.endless){ Study.refill(quiz.list, quiz.i, q.mode, quiz.endless); if (!ok) Study.requeue(quiz.list, quiz.i); }
+    } else if (!ok || q.last) Study.grade(q.mode, q.id, ok);
+    if (quiz.endless){ quiz.endless.answer(q, ok); quiz.list.push(quiz.endless.next()); }
 
     if (m.of === 'book') return judgeBook(it, ok, quiz.opts[given]);
     var marks = {}, tags = [{id:q.id, text:it.name, color:GOOD}], extra = '';
@@ -454,7 +454,7 @@
     level:function(x){ pref.level = x; keep(); setup(); },
     qkind:function(x){ pref.qkind = x; keep(); setup(); },
     start:function(){
-      if (pref.len === 'inf'){ var sc = scopeNow(); return start(Study.refill([], 0, pref.mode, sc), {endless:sc}); }
+      if (pref.len === 'inf'){ var run = Study.endless(pref.mode, scopeNow()); return start([run.next()], {endless:run}); }
       start(Study.round(pref.mode, scopeNow(), 10)); },
     again:function(){ if (quiz && quiz.book){ if (quiz.book === 'find') act.bookfind(); else act.bookq(quiz.book); } else if (quiz && quiz.review) open('quiz'); else act.start(); },
     lesson:function(x){ les = x; veil = false; rank = 'top'; lessonPage(); },

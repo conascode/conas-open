@@ -67,16 +67,39 @@ test('지역을 여러 곳 고르면 그 지역의 나라가 모두, 그리고 �
   assert.ok(n(['eur', 'afr']).every(c => c.region === 'eur' || c.region === 'afr'));
   assert.equal(n('all').length, n(ctx.REGIONS.slice(1).map(r => r.id)).length);
 });
-test('무제한: 한 바퀴를 다 돌아야 반복되고, 틀린 문제는 곧 다시 나오며, 같은 문제가 이어지지 않는다', () => {
-  for (const scope of [{ region: ['eas'], level: 'core' }, { region: ['eur', 'oce'], level: 'all' }]) {
-    const size = Study.pool('name', scope).length, list = Study.refill([], 0, 'name', scope);
-    assert.equal(new Set(list.slice(0, size).map(q => q.id)).size, size);
-    for (let i = 0; i < 400; i++) {
-      const wrong = i % 7 === 3; Study.grade('name', list[i].id, !wrong);
-      Study.refill(list, i, 'name', scope); if (wrong) Study.requeue(list, i);
-      assert.ok(list[i + 1] && list[i + 1].id !== list[i].id, i);
-      if (wrong) assert.ok(list.slice(i + 2, i + 12).some(q => q.again && q.id === list[i].id), i);
-    }
+// 정해진 난수로 무제한을 n문제 풀고 나온 순서를 돌려준다. ok(q, i)는 맞힐지 정한다
+function play(scope, n, ok) {
+  let s = 7; const run = Study.endless('name', scope, () => (s = s * 16807 % 2147483647) / 2147483647), out = [];
+  for (let i = 0; i < n; i++) {
+    const q = run.next(), r = ok(q, i); out.push(q);
+    if (!q.again || !r || q.last) Study.grade('name', q.id, r); run.answer(q, r);
   }
-  Study.reset();
+  return out;
+}
+const asia = { region: ['eas', 'sea', 'wca'], level: 'core' };
+test('무제한: 틀린 문제는 5문제 뒤, 맞히면 15문제 뒤에 확인하고, 확인까지 맞히면 단계가 오른다', () => {
+  Study.reset(); let bad; const l = play(asia, 30, (q, i) => (i === 2 ? (bad = q.id, false) : true));
+  assert.equal(l[7].id, bad); assert.ok(l[7].again && !l[7].last);
+  assert.equal(l[22].id, bad); assert.ok(l[22].last); assert.equal(Study.box('name', bad), 1);
+  assert.equal(l.slice(0, 23).filter(q => q.id === bad).length, 3);
+});
+test('무제한: 같은 문제가 이어지지 않고, 범위 안의 문제가 빠짐없이 나온다', () => {
+  for (const scope of [asia, { region: ['oce'], level: 'core' }, { region: 'all', level: 'core' }]) {
+    Study.reset(); const size = Study.pool('name', scope).length, l = play(scope, size * 3 + 10, (q, i) => i % 6 !== 1);
+    assert.equal(new Set(l.map(q => q.id)).size, size);
+    l.forEach((q, i) => assert.ok(!i || q.id !== l[i - 1].id, i));
+  }
+  // 모두 틀려도 멈추거나 이어지지 않는다
+  Study.reset(); play({ region: ['oce'], level: 'core' }, 60, () => false).forEach((q, i, l) => assert.ok(!i || q.id !== l[i - 1].id));
+});
+test('무제한: 자주 틀린 문제는 더 자주, 잘 외운 문제는 가끔 나온다', () => {
+  Study.reset(); const ids = Study.pool('name', asia).map(c => c.id), day = Study.today(), strong = ids.slice(0, 10), weak = ids.slice(10, 15);
+  for (const id of strong) for (let d = 60; d >= 10; d -= 10) Study.grade('name', id, true, day - d);
+  for (const id of strong) Study.grade('name', id, true, day);
+  for (const id of weak) for (let k = 0; k < 3; k++) Study.grade('name', id, false, day);
+  // 약한 문제는 두 번에 한 번 틀리고 나머지는 모두 맞힌다
+  let k = 0; const l = play(asia, 300, q => !weak.includes(q.id) || k++ % 2 > 0), per = g => l.filter(q => g.includes(q.id)).length / g.length;
+  const mid = per(ids.slice(15));
+  console.log(`  300문제 중 한 문제가 나온 횟수: 외운 문제 ${per(strong)}, 보통 ${mid.toFixed(1)}, 자주 틀린 문제 ${per(weak)}`);
+  assert.ok(per(strong) > 0 && per(strong) * 2 < mid && mid * 1.5 < per(weak)); Study.reset();
 });
